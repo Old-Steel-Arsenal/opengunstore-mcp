@@ -427,6 +427,7 @@ usable the day they ship, without an MCP update.
 - `list_pos_actions` (read-only): search every POS endpoint the signed-in user can run (core apps and installed extensions): arguments, HTTP verb, roles, whether `frappe_run_method` will ask for `confirm`, and `use_tool` when a dedicated tool does the job. Needs a POS release with `ffl_core.api.action_catalog.list_actions`; registered wherever `frappe_run_method` is (never cpa).
 - `frappe_run_method`: call any whitelisted method by dotted path. Sent as GET when the action catalog lists the method as GET-only (cached 10 minutes per method), otherwise POST, including on a POS without the catalog. A method name containing a high-consequence verb (delete, cancel, refund, dispose, push, charge, consolidate, ship, return, receive, sold, settle, onboard and similar) needs `confirm`. An explicit list of methods without such a verb but with consequences (`_ALWAYS_CONFIRM_METHODS`: every write a dedicated tool wraps, plus order, consignment, payment, stock, tax, stocktake, cash drawer, storage, gunsmith, membership, 4473, bound-book, GunBroker, Woo and extension writes) needs `confirm` as well. The test for inclusion is: it books money, moves stock, or changes compliance, tax or a live listing. Refused outright: credential, signing-chain, terminal-pairing, staff-PIN, price-approval PIN, sideload, webhook and audit endpoints; the legacy `ffl_integrations.payroc.api.*` aliases (call `payments.api`); `receive_from_do` (use `distributor_receive`), `backfill_condition_attributes` (use `woo_store_maintenance`), `request_agreement` without `deliver` email/tablet/none (use `agreement_request`) and `sync_in_stock_from_boundbook` applied without `item_ids` (use `boundbook_reconcile`).
 - `frappe_run_report`: run any report.
+- `tool_help` (read-only, also in cpa): the full description of one tool. `tools/list` carries each tool's first paragraph only (plus `[more: tool_help]` when there is more), to keep the list small in the model's context; the arguments, refusals and side effects are in the rest.
 
 Handy dotted paths for operations without a dedicated tool (all via `frappe_run_method`):
 
@@ -494,18 +495,18 @@ present `unit_landed` as a landed cost, and do not multiply it by quantity as th
 ## 10. CPA mode (read-only accountant surface) and the report kit
 
 **Mode switch.** Set `GUNSTORE_MCP_MODE=cpa` at startup. The default `full` mode offers all
-195 tools, of which 180 register by default (the 4 distributor queue actions, the 4
+196 tools, of which 181 register by default (the 4 distributor queue actions, the 4
 GunBroker write actions and the 7 Range tools need explicit opt-in); the behaviour of `full` is unchanged. An
 unknown value refuses to start rather than silently degrading to a writable surface. In cpa
 mode the **write surface does not exist in the tool list**; it is not "present but
 refusing". There are three layers of defence, and each still holds if another fails:
 
-1. **Registration layer.** `tools/list` is exactly the 30 names below (set equality, pinned by tests).
+1. **Registration layer.** `tools/list` is exactly the 31 names below (set equality, pinned by tests).
 2. **Client layer.** Every write method and every dotted-path method not individually listed is refused with `CpaModeRefused` (`frappe_run_method` is not registered at all). The read-only dotted-path allowlist names each method; wildcards are not allowed.
 3. **Settings layer.** `get`/`list` reads of the seven integration Settings doctypes are blocked too (configuration is useless to an accountant; password masking is framework behaviour, not something this repo guarantees).
 
-**The 30 cpa-mode tools:**
-- Generic reads (4): `frappe_list_documents`, `frappe_get_document`, `frappe_describe_doctype`, `frappe_run_report`.
+**The 31 cpa-mode tools:**
+- Generic reads (5): `frappe_list_documents`, `frappe_get_document`, `frappe_describe_doctype`, `frappe_run_report`, `tool_help`.
 - Business reads (12): `find_item`, `item_stock`, `firearms_in_stock`, `pending_orders`, `pending_web_orders`, `web_order_exceptions`, `gb_pending_orders`, `consignment_queue`, `consignment_dealers`, `consignment_serials`, `consignment_dealer_orders`, `boundbook_mismatches` (the dry-run-only bound-book reconcile; `boundbook_reconcile` can apply, so it stays full-mode only).
 - Stocktake and cash drawer reads (6, see section 3b; also available in `full`): `cash_drawer_closes`, `cash_drawer_entries`, `cash_drawer_log`, `cash_drawer_weekly`, `inventory_counts`, `inventory_count_variance`. None of the writes is included. The two stocktake reads need a Stock role on the API user; the four drawer reads need only Accounts User.
 - `boundbook_mismatches` reads the whole FastBound book (one slow call, 130 s timeout). The POS allows it for System Manager, Sales User/Manager, Stock User/Manager and Accounts User.
@@ -525,7 +526,7 @@ own POS roles.** Only tokens issued to Claude connectors (dynamically registered
 are accepted, and every call is written to the POS Connector Audit Log permanently (who,
 which connector, which tool, which arguments with secrets masked, success or failure; if the row
 cannot be written the tool does not run). The three cpa layers apply unchanged. The full
-surface is 179 tools remotely (`upload_attachment` reads a path on the server and is never
+surface is 180 tools remotely (`upload_attachment` reads a path on the server and is never
 registered remotely). The distributor queue actions never open remotely; `distributor_create_draft_order` does. The four GunBroker
 write actions open on the full connector only, where the POS deployment sets the switch
 from that store's own GunBroker setting. See the README, "Remote connector".
@@ -605,4 +606,4 @@ the arguments that schema lists (paging is usually `page` / `per_page`).
 
 ---
 
-*Total tools: 195 (11 generic + 69 dedicated + 16 distributor + 7 report tools + 7 Range tools + 10 counter-order tools + 5 customer tools + 5 gunsmith/membership tools + 8 CRM tools + 5 marketing tools + 15 compliance and store-admin tools + 7 HR tools + 30 shop-floor). 180 register by default: the 4 distributor queue actions need `GUNSTORE_MCP_DISTRIBUTOR_ACTIONS=1`, the 4 GunBroker write actions need `GUNSTORE_MCP_GUNBROKER_ACTIONS=1` and the 7 Range tools need `GUNSTORE_MCP_RANGE=1`. `GUNSTORE_MCP_MODE=cpa` registers exactly 30 of them. Matches version v0.16.0; the README and the source in `gunstore_mcp/tools/` are authoritative for behaviour.*
+*Total tools: 196 (12 generic + 69 dedicated + 16 distributor + 7 report tools + 7 Range tools + 10 counter-order tools + 5 customer tools + 5 gunsmith/membership tools + 8 CRM tools + 5 marketing tools + 15 compliance and store-admin tools + 7 HR tools + 30 shop-floor). 181 register by default: the 4 distributor queue actions need `GUNSTORE_MCP_DISTRIBUTOR_ACTIONS=1`, the 4 GunBroker write actions need `GUNSTORE_MCP_GUNBROKER_ACTIONS=1` and the 7 Range tools need `GUNSTORE_MCP_RANGE=1`. `GUNSTORE_MCP_MODE=cpa` registers exactly 31 of them. Matches version v0.17.0; the README and the source in `gunstore_mcp/tools/` are authoritative for behaviour.*

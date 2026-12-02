@@ -66,6 +66,7 @@ def register(mcp: Any) -> None:
     def marketing_consent(contact: str, action: Literal["subscribe", "unsubscribe"], channel: str | None = None,
                           note: str | None = None, confirm: bool = False) -> Any:
         """Change a marketing contact's consent, forward only.
+
         subscribe: record a consent given outside the website (channel says where: "in store", "phone";
         note is optional). Only a Not Subscribed contact moves to Subscribed; one that unsubscribed, bounced
         or complained is refused (only a manager, on the contact's form in the POS, can put one back).

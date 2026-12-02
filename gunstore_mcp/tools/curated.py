@@ -445,7 +445,9 @@ def register(mcp: Any) -> None:
     def receive_goods(payload: dict, confirm: bool = False) -> Any:
         """Receive stock via the Receive Goods flow: creates + submits a Purchase
         Receipt; for firearms it also creates one FFL Acquisition per serial and
-        pushes them to FastBound. payload mirrors the Receive Goods page:
+        pushes them to FastBound.
+
+        payload mirrors the Receive Goods page:
         {supplier, source, warehouse, acquisition_source, acquisition_type,
         items:[{item_code, qty, rate, serials:[...], manufacturer, model_name,
         caliber, firearm_type, importer, sell_price, service_need}], ...}.
@@ -602,7 +604,9 @@ def register(mcp: Any) -> None:
     ) -> Any:
         """Record a later payment against a submitted, not-fully-paid Sales Invoice
         — books + submits a Payment Entry and returns the new balance. amount
-        omitted = the full outstanding. mode_of_payment is 'Cash', 'Credit Card',
+        omitted = the full outstanding.
+
+        mode_of_payment is 'Cash', 'Credit Card',
         'Zelle', 'ACH' or 'Check/Money Order' (a paper check or money order:
         booked to the bank, not the cash drawer). 'Zelle' / 'ACH' require
         transaction_number, 'Check/Money Order' its check or money order number
@@ -926,7 +930,9 @@ def register(mcp: Any) -> None:
         consignment_out: str, prices: dict, confirm: bool = False,
     ) -> Any:
         """Edit the per-consignment price snapshot on At Dealer lines — the
-        queue's "Edit prices" dialog (PR #224). prices: {line_name: {"cost":
+        queue's "Edit prices" dialog (PR #224).
+
+        prices: {line_name: {"cost":
         required > 0, "msrp": tri-state}} — omit the "msrp" key to keep the
         stored MSRP, send "" / null to clear it, anything else must be > 0.
         Writes ONLY this shipment's line snapshot ("Dealer Price" + MSRP),
@@ -1236,7 +1242,9 @@ def register_channels(mcp: Any) -> None:
     @mcp.tool()
     def gb_pending_orders(gunbroker_order: str | None = None) -> Any:
         """Open GunBroker orders — the third lane of the Pending Order page, which
-        pending_orders and pending_web_orders do not include. One card per order:
+        pending_orders and pending_web_orders do not include.
+
+        One card per order:
         channel_stage (awaiting payment / ready to dispose / awaiting ship /
         shipped), paid + paid_total vs order_total, assign_units (units of a model
         listing still needing a gun; row = the row_name gb_order_action takes) with

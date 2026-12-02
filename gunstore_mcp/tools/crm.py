@@ -210,6 +210,7 @@ def register(mcp: Any) -> None:
     def crm_sell_request(deal: str, action: Literal["card", "offer", "accepted", "intake"] = "card",
                          amount: float | None = None, confirm: bool = False) -> Any:
         """A sell request: a gun someone offers the store, on its own deal (crm_find sell_requests=true).
+
         card (read-only): the Gun offered card: {gun: what the seller wrote on the website form
         (manufacturer, model, caliber, type, condition, serial, ...; gun.condition is the seller's own
         words, not a store grade), photos (POS files, or website links not copied yet), offer (0 = none
@@ -251,6 +252,7 @@ def register(mcp: Any) -> None:
                       confirm: bool = False) -> Any:
         """Guns held for a deal: for 48 hours only the deal's customer can buy them, at the counter and
         on the website.
+
         list (read-only): each gun on the deal's lines, its hold, why it cannot be held, and whether
         holding it takes a manager.
         hold: hold serials (each on one of the deal's lines; the deal needs its POS customer). Each gun

@@ -106,7 +106,9 @@ def register(mcp: Any) -> None:
         """Re-check a register ticket's 4473 against the bound book and FastBound (the
         counter's Refresh 4473 button), and say what to do next. Returns the POS answer
         {state, form_4473_status, nics_status, covered, missing, dispositions?, fastbound?}
-        plus next_step. state: completed | repaired_from_ledger (every gun has a committed
+        plus next_step.
+
+        state: completed | repaired_from_ledger (every gun has a committed
         Retail Sale disposition, so the stale flags were restored) | fastbound_only |
         not_ready | fb_unreachable | no_serials | no_firearm. It only restores flags the
         committed bound-book entries already prove and never infers NICS, so it needs no
@@ -355,7 +357,9 @@ def register(mcp: Any) -> None:
         pickups waiting, stock totals, the cash drawer, the A&D block (ad.records = records
         missing from FastBound — fix them with boundbook_record_fix), arriving distributor
         parcels — plus `cards`, the home page's "Needs attention" counts, each {count,
-        list_with: the tool or report that lists its rows}. A block the user may not see is
+        list_with: the tool or report that lists its rows}.
+
+        A block the user may not see is
         null, a block that failed is {error}; a card the user may not open counts 0. Counts
         are shared for up to a minute; fresh_ad=true recounts the A&D block now. web_orders
         is part of pending_orders. Read-only."""
@@ -486,7 +490,9 @@ def register(mcp: Any) -> None:
         """Installed POS extensions: {core_version, extensions: [{name, title, version,
         enabled, effective (on AND installed AND compatible), compatible,
         incompatible_reason, permissions, high_risk, job_state, job_message, update (null or
-        {version, compatible, reason})}], busy, restart, update_service}. With `extension`
+        {version, compatible, reason})}], busy, restart, update_service}.
+
+        With `extension`
         also `detail`: its release_notes, disable_notice (what turning it off interrupts;
         "" = nothing) and uninstall_preview (what uninstalling removes; blocked = it holds
         records, so only turning it off is possible). Does not re-check the update service

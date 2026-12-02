@@ -8,6 +8,7 @@ import time
 from typing import Any
 
 from ..frappe_client import FrappeAPIError, get_client
+from ..summaries import FULL_DOCS
 from ..safety import (
     WriteRefused,
     check_fields_writable,
@@ -387,6 +388,16 @@ def _query_params(kwargs: dict) -> dict:
 
 def register(mcp: Any) -> None:
     @mcp.tool()
+    def tool_help(name: str) -> Any:
+        """Full usage of one tool on this server: its arguments, what it refuses and
+        what it changes. Read it before the first call of a tool whose description ends
+        in [more: tool_help]."""
+        doc = FULL_DOCS.get(name)
+        if doc is None:
+            raise ValueError(f"No tool named {name!r} on this server.")
+        return doc
+
+    @mcp.tool()
     def frappe_list_documents(
         doctype: str,
         fields: list[str] | None = None,
@@ -485,7 +496,9 @@ def register(mcp: Any) -> None:
     def frappe_run_method(method: str, kwargs: dict | None = None, confirm: bool = False) -> Any:
         """Call any whitelisted server method by dotted path, e.g.
         'osa_dropship.listing_sync.sync_listings'. list_pos_actions finds the method,
-        its arguments, and whether it needs confirm. Generic Frappe mutators
+        its arguments, and whether it needs confirm.
+
+        Generic Frappe mutators
         (frappe.client.set_value/insert/save/delete/bulk_update/...) are refused —
         use the structured frappe_*_document tools, which enforce the guards.
         Also refused: credential, signing-chain, webhook and audit endpoints, the

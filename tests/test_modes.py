@@ -1,6 +1,6 @@
 """CPA mode tests: the three defence layers.
 
-Layer 1 — registration: GUNSTORE_MCP_MODE=cpa registers EXACTLY the 30-name
+Layer 1 — registration: GUNSTORE_MCP_MODE=cpa registers EXACTLY the 31-name
 allowlist (set equality, per spec acceptance #1 — not merely "no write tools").
 Layer 2 — client: mutating client methods + non-allowlisted dotted methods
 raise CpaModeRefused before any HTTP.
@@ -64,9 +64,9 @@ class _Both:
 # Spelled out independently of modes.py so a drift in EITHER place fails the
 # set-equality assertion (the constant can't vouch for itself).
 EXPECTED_CPA_TOOLS = {
-	# generic (4)
+	# generic (5)
 	"frappe_list_documents", "frappe_get_document", "frappe_describe_doctype",
-	"frappe_run_report",
+	"frappe_run_report", "tool_help",
 	# curated read-only (12)
 	"find_item", "item_stock", "firearms_in_stock",
 	"pending_orders", "pending_web_orders",
@@ -132,21 +132,21 @@ class FakeMCP:
 
 
 class RegistrationLayer(unittest.TestCase):
-	def test_cpa_mode_registers_exactly_the_30_allowlisted_tools(self):
+	def test_cpa_mode_registers_exactly_the_31_allowlisted_tools(self):
 		mcp = FakeMCP()
 		server.register_tools(mcp, mode="cpa")
 		self.assertEqual(set(mcp.tools), EXPECTED_CPA_TOOLS)
-		self.assertEqual(len(mcp.tools), 30)
+		self.assertEqual(len(mcp.tools), 31)
 
 	def test_default_full_mode_holds_both_opt_in_sets_back(self):
-		"""Default full mode is 180, not 188: the 4 distributor queue actions and the
+		"""Default full mode is 181, not 189: the 4 distributor queue actions and the
 		4 GunBroker write actions each require an explicit opt-in. Pinned separately
 		from the full surface so that turning either gate into a no-op would break a
 		test rather than quietly restore the wider surface."""
 		mcp = FakeMCP()
 		with _actions(None):
 			server.register_tools(mcp, mode="full")
-		self.assertEqual(len(mcp.tools), 180)
+		self.assertEqual(len(mcp.tools), 181)
 		for name in ("distributor_confirm_order", "distributor_cancel_order",
 				"distributor_reroute", "distributor_update_order_ffl",
 				"gb_push_serial", "gb_end_listing", "gb_pull_orders", "gb_update_listing"):
@@ -177,7 +177,7 @@ class RegistrationLayer(unittest.TestCase):
 		with _actions("1", gb="1"):
 			server.register_tools(mcp, mode="cpa")
 		self.assertEqual(set(mcp.tools), EXPECTED_CPA_TOOLS)
-		self.assertEqual(len(mcp.tools), 30)
+		self.assertEqual(len(mcp.tools), 31)
 		for name in ("gb_push_serial", "gb_end_listing", "gb_pull_orders",
 				"gb_test_connection", "gb_listing_status"):
 			self.assertNotIn(name, mcp.tools)
@@ -186,7 +186,7 @@ class RegistrationLayer(unittest.TestCase):
 		mcp = FakeMCP()
 		with _actions("1", gb="1"):
 			server.register_tools(mcp, mode="full")
-		self.assertEqual(len(mcp.tools), 188)
+		self.assertEqual(len(mcp.tools), 189)
 		self.assertTrue(EXPECTED_CPA_TOOLS <= set(mcp.tools))
 		# regression: none of the write faces leaked out of full mode
 		for name in ("frappe_run_method", "dispose_order", "receive_goods",

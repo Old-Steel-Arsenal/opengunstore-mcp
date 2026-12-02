@@ -52,7 +52,9 @@ def register(mcp: Any) -> None:
         channel: str | None = None, product_type: str | None = None,
     ) -> Any:
         """The POS Sales Report (revenue + profit, all channels), returned
-        UNCHANGED — columns, rows and the report_summary cards. view: "Order"
+        UNCHANGED — columns, rows and the report_summary cards.
+
+        view: "Order"
         (per-order), "Order Detail" (order → line drill-down) or "Product"
         (default here — the CPA tax-reporting view: per-line tax from ERPNext's
         stored item-wise tax details, tax rows classified to Sales Tax /
@@ -80,7 +82,9 @@ def register(mcp: Any) -> None:
         """Everything that ENTERED stock in the period — the POS Inventory
         Receipts report, returned UNCHANGED (columns, rows, report_summary
         cards). Straight from the stock ledger (actual_qty > 0), so its Cost
-        Received ties to Stock In Hand. view: "Units" (default here — one row
+        Received ties to Stock In Hand.
+
+        view: "Units" (default here — one row
         per unit, per serial for firearms; the CSV grain), "Summary" (category
         → receipt type roll-up: receipts / units / cost / flag counts) or
         "Receipts" (the Desk tree: voucher → lines → units, rows carry indent).

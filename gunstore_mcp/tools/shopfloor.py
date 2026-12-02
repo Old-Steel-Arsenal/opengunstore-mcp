@@ -96,7 +96,9 @@ def register(mcp: Any) -> None:
         """Counted vs. what the system says, for one count. serial.{missing, unexpected,
         unknown} lists FIREARM differences — reported only, never adjusted by the POS
         (a missing gun needs a person to look at it, possibly an ATF theft/loss
-        report). items[] are the non-serialized differences that finalize would adjust:
+        report).
+
+        items[] are the non-serialized differences that finalize would adjust:
         expected, counted, moved (sold/arrived since counted), adjust_to, difference,
         never_scanned, and open_register_sales (a row with any cannot be adjusted until the
         register closes). skipped[] cannot be reconciled and must be fixed by hand.
@@ -282,7 +284,9 @@ def register(mcp: Any) -> None:
         register sales (one line per POS invoice, even after the nightly merge), counter
         orders, customer payments, refunds, seller payouts, deposits, cash from the bank,
         expenses, count differences and the first count — each with who posted it, the
-        document, the amount (+ in / − out) and the drawer balance after it. Also the
+        document, the amount (+ in / − out) and the drawer balance after it.
+
+        Also the
         opening balance (books before from_date), closing, and cash in / out totals (count
         differences are in neither). Dates YYYY-MM-DD; default the last 7 days; at most a
         year. Read-only; also on the cpa surface."""
@@ -412,7 +416,9 @@ def register(mcp: Any) -> None:
         sold without saying where from = `to_confirm`), and `plans` — the floor plans, one
         per room: {name, plan_name, width, height (feet), layout: {shapes: [{type: zone|wall|
         door|area|label, zone?, text?, x, y (centre), w, h, r (degrees), rows?}]}} (drawn
-        on the POS page; no MCP tool edits them). zones_only=true returns just
+        on the POS page; no MCP tool edits them).
+
+        zones_only=true returns just
         {company, zones: [{name, zone_name, kind, disabled, positions}], can_manage} — the
         cheap way to list zones. Read-only; touches no stock or books."""
         method = "get_options" if zones_only else "get_map"
@@ -471,7 +477,9 @@ def register(mcp: Any) -> None:
         """Create a storage zone and its positions. kind: Slots (positions named A1, A2, …,
         ONE firearm each — `count` says how many) or Open (ONE location named like the
         zone, no limit, holds firearms and everything else; `count` is ignored — create one
-        zone per rack, case or safe). Slots only, how it is drawn on the floor plan:
+        zone per rack, case or safe).
+
+        Slots only, how it is drawn on the floor plan:
         `sides` = how many sides the slots are on (1–50; a two-sided rack is 2; 0 = fit to
         the shape drawn), `numbering` = "Odd / even" (1, 3, 5 … down one side, 2, 4, 6 …
         facing them) or "In order" — only two sides are ever counted odd / even. Needs POS
@@ -514,7 +522,9 @@ def register(mcp: Any) -> None:
     ) -> Any:
         """Put what was scanned INTO a location — this one call is both "assign a firearm
         to a location" (code = serial number) and "put non-serialized units there" (code =
-        UPC or item code, qty units). Units come from from_location if given, else from the
+        UPC or item code, qty units).
+
+        Units come from from_location if given, else from the
         units in no location, else from the one other location holding them; if they could
         come from several, NOTHING moves and result=choose lists `options` — call again with
         from_location. A location's own name as `code` is refused. Returns {result: serial |

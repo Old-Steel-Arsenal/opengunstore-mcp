@@ -473,10 +473,13 @@ class StoreIdentity(_Fresh, unittest.TestCase):
 		with _env({"FRAPPE_BASE_URL": "http://dev.localhost:8000/"}):
 			self.assertIn("dev.localhost:8000", server.build().instructions)
 
-	def test_no_site_configured_means_no_instructions(self):
+	def test_no_site_configured_means_no_store_in_the_instructions(self):
+		"""Without a site there is no store to name; the tool_help line still stands."""
 		from gunstore_mcp import server
 		with _env():
-			self.assertIsNone(server.build().instructions)
+			text = server.build().instructions
+		self.assertNotIn("ONE store", text)
+		self.assertIn("tool_help", text)
 
 	def test_a_confirm_refusal_names_the_store(self):
 		from gunstore_mcp import safety

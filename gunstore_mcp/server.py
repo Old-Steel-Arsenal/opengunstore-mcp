@@ -32,7 +32,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from . import __version__, audit
+from . import __version__, audit, summaries
 from .auth import FrappeTokenVerifier
 from .config import HTTP, get_config, get_transport, store_host
 from .modes import CPA_MODE, CPA_TOOL_NAMES, FULL_MODE, WEB_MODE, WEB_SURFACE, FilteredMCP, get_mode
@@ -97,7 +97,9 @@ def register_tools(mcp, mode: str | None = None) -> None:
     mode = mode or get_mode()
     if mode not in (FULL_MODE, CPA_MODE):
         raise RuntimeError(f"Unknown server mode {mode!r}.")
-    target = mcp if mode == FULL_MODE else FilteredMCP(mcp, CPA_TOOL_NAMES)
+    summaries.FULL_DOCS.clear()
+    base = summaries.SummarizedMCP(mcp)
+    target = base if mode == FULL_MODE else FilteredMCP(base, CPA_TOOL_NAMES)
     generic.register(target)
     curated.register(target)
     distributor.register(target)
@@ -173,13 +175,16 @@ def _instructions(mode: str) -> str | None:
                 "will change and wait for a yes. Every other store has its own server with the "
                 "same tool names. Before calling a tool here, check the task is for this "
                 "website; when reporting what you found or changed, name the site.")
+    help_line = ("Tool descriptions are summaries: before the first call of a tool whose "
+                 "description ends in [more: tool_help], read its arguments and rules with "
+                 "tool_help.")
     store = store_host()
     if not store:
-        return None
+        return help_line
     return (f"This server reads and writes ONE store's OpenGunstore POS: {store}. Every "
             "other store has its own server with the same tool names. Before calling a "
             "tool here, check the task is for this store; when reporting what was done, "
-            "name the store.")
+            "name the store. " + help_line)
 
 
 # mode -> the POS connector surface it verifies tokens and audits calls under.
@@ -204,6 +209,7 @@ def build() -> FastMCP:
         web.register(mcp)
     else:
         register_tools(ThreadedMCP(mcp, mode) if remote else mcp, mode)
+        summaries.compact_schemas(mcp)
     return mcp
 
 

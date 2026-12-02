@@ -74,10 +74,10 @@ Secrets stay in `.env` (loaded by the server), not in the agent config.
 
 > **Tool reference, organised by task (safety notes and alternatives included): [TOOLS.md](TOOLS.md)**
 
-195 tools total: 10 counter orders + 5 customers + 5 gunsmith/membership + 8 CRM + 5 marketing + 15 compliance/store-admin + 11 generic + 69 curated + 16 distributor + 7 CPA reports + 30 shop-floor + 7 HR + 7 Range; 180 register by default. Three opt-in sets are held back: the 4 distributor queue actions (`GUNSTORE_MCP_DISTRIBUTOR_ACTIONS=1`), the 4 GunBroker write actions (`GUNSTORE_MCP_GUNBROKER_ACTIONS=1`) and the 7 Range tools (`GUNSTORE_MCP_RANGE=1`, only for a store with the Range extension). None is registered otherwise — an absent tool cannot be talked into firing.
+196 tools total: 10 counter orders + 5 customers + 5 gunsmith/membership + 8 CRM + 5 marketing + 15 compliance/store-admin + 12 generic + 69 curated + 16 distributor + 7 CPA reports + 30 shop-floor + 7 HR + 7 Range; 181 register by default. Three opt-in sets are held back: the 4 distributor queue actions (`GUNSTORE_MCP_DISTRIBUTOR_ACTIONS=1`), the 4 GunBroker write actions (`GUNSTORE_MCP_GUNBROKER_ACTIONS=1`) and the 7 Range tools (`GUNSTORE_MCP_RANGE=1`, only for a store with the Range extension). None is registered otherwise — an absent tool cannot be talked into firing.
 
 **Modes**: `GUNSTORE_MCP_MODE=cpa` starts a read-only accountant surface —
-exactly 30 tools (the write surface is never registered), a per-name read-only
+exactly 31 tools (the write surface is never registered), a per-name read-only
 method allowlist at the client layer, and the 7 integration Settings doctypes
 blocked from reads. Default (`full`) is the whole surface. Register a second
 server entry (e.g. `gunstore-pos-cpa`) with the same command plus
@@ -102,7 +102,7 @@ claude mcp add gunstore-pos-cpa --scope user \
   so env vars set in the registration win. A standalone install needs no
   `.env` file at all — and the same checkout can serve several entries with
   different `FRAPPE_BASE_URL` / mode combinations (e.g. a dev-site instance).
-- **Verify**: after connecting, `tools/list` must show exactly **30** tools and
+- **Verify**: after connecting, `tools/list` must show exactly **31** tools and
   the server name `gunstore-pos-cpa`. A misspelled/unknown mode value refuses
   to start (fail-closed) rather than silently degrading to the writable surface.
 - **Security boundary — read before handing this to a third party**: the
@@ -126,6 +126,7 @@ claude mcp add gunstore-pos-cpa --scope user \
 | `frappe_run_method` | call any whitelisted method by dotted path (credential, signing, webhook and legacy-alias endpoints refused; consequential ones need `confirm`; GET-only endpoints are sent as GET) |
 | `list_pos_actions` | search the POS endpoints the signed-in user can run: arguments, roles, whether `confirm` is needed, and the dedicated tool to prefer (needs a POS release with the action catalog) |
 | `frappe_run_report` | run a Script/Query report |
+| `tool_help` | the full description of one tool: arguments, refusals, side effects. `tools/list` carries only each tool's first paragraph |
 
 ### Curated
 | Tool | Purpose |
@@ -307,7 +308,7 @@ so an assistant with two stores connected can check before it writes.
   `ffl_core/api/connector.py` and the Connector Audit Log doctype.
 - A user with **Restrict IP** set cannot use the connector: calls reach the POS from
   the connector (and ultimately from Claude's servers), never from the user's IP.
-- `cpa` mode keeps all three read-only layers. The full surface is **179 tools**
+- `cpa` mode keeps all three read-only layers. The full surface is **180 tools**
   remotely: `upload_attachment` reads a path on the *server* and is never registered
   there. The distributor queue actions never open remotely (the server refuses to start;
   `distributor_create_draft_order` is not one of them and is there);

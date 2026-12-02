@@ -124,12 +124,12 @@ class RunMethodGuards(unittest.TestCase):
 		self.assertEqual(self.client.calls, [])
 
 	def test_generic_tool_count_pinned(self):
-		# 11 generic (10 Frappe CRUD/method + list_pos_actions) + 52 curated + 5 reports = 67 total (full mode; cpa = 18,
+		# 12 generic (10 Frappe CRUD/method + list_pos_actions + tool_help) + 52 curated + 5 reports = 67 total (full mode; cpa = 18,
 		# pinned by set equality in test_modes). TOOLS.md / CLAUDE.md / README.md
 		# quote 67 — move all three if this moves.
 		mcp = FakeMCP()
 		generic.register(mcp)
-		self.assertEqual(len(mcp.tools), 11)
+		self.assertEqual(len(mcp.tools), 12)
 
 
 if __name__ == "__main__":

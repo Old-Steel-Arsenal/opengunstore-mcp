@@ -39,7 +39,7 @@ class CpaModeRefused(RuntimeError):
 
 
 # Layer 1 — the EXACT cpa tools/list (asserted by set equality in tests;
-# 4 generic + 12 curated read-only + 6 shop-floor reads + 7 CPA reports + 1 HR hours = 30).
+# 5 generic + 12 curated read-only + 6 shop-floor reads + 7 CPA reports + 1 HR hours = 31).
 CPA_TOOL_NAMES: frozenset[str] = frozenset({
     # generic reads (frappe_run_method deliberately absent: reads and writes
     # are statically indistinguishable through it)
@@ -47,6 +47,7 @@ CPA_TOOL_NAMES: frozenset[str] = frozenset({
     "frappe_get_document",
     "frappe_describe_doctype",
     "frappe_run_report",
+    "tool_help",
     # curated read-only
     "find_item",
     "item_stock",

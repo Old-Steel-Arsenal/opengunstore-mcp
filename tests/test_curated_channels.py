@@ -26,6 +26,10 @@ class FakeClient:
 		self.calls = []
 		self.answers = answers or {}
 
+	def get_method(self, method, params=None, timeout=None):
+		self.calls.append(("get_method", method, params or {}))
+		return self.answers.get(method, {"ok": True})
+
 	def call_method(self, method, kwargs=None, timeout=None):
 		self.calls.append(("call_method", method, kwargs or {}) + ((timeout,) if timeout else ()))
 		ans = self.answers.get(method, {"ok": True})
@@ -58,7 +62,7 @@ def _register(gb_actions: str | None):
 
 DEFAULT_TOOLS = {"web_order_action", "web_order_exceptions", "woo_store_maintenance",
 	"gb_pending_orders", "gb_record_payment", "gb_order_action", "gb_dispose_order",
-	"card_processor_test_connection"}
+	"card_processor_test_connection", "returned_unit_action"}
 
 
 class Registration(unittest.TestCase):
@@ -295,6 +299,46 @@ class GbOrderAction(Base):
 		self.refused(ValueError, "gb_order_action", **base, action="push_shipment",
 			row_name="9001:1")
 		self.refused(ValueError, "gb_order_action", **base, action="refund")
+
+
+RIT = "ffl_core.api.return_in_transit."
+
+
+class ReturnedUnitAction(Base):
+	def test_preview_reads_without_confirm(self):
+		self.tools["returned_unit_action"]("DISP-1", "preview_refund", goods=900, refund_reference=" C1 ")
+		self.assertEqual(self._last(), ("get_method", RIT + "preview_returned_unit_refund",
+			{"disposition": "DISP-1", "goods": 900, "refund_reference": "C1"}))
+
+	def test_writes_route_to_their_endpoints(self):
+		t = self.tools["returned_unit_action"]
+		t("DISP-1", "return_in_transit", confirm=True)
+		self.assertEqual(self._last(), ("call_method", RIT + "return_in_transit", {"disposition": "DISP-1"}))
+		t("DISP-1", "reship", tracking_number=" 1Z9 ", carrier="UPS", confirm=True)
+		self.assertEqual(self._last(), ("call_method", RIT + "reship_returned_unit",
+			{"disposition": "DISP-1", "tracking_number": "1Z9", "carrier": "UPS"}))
+		t("DISP-1", "refund", shipping=0, tax=89.99, refund_reference="CHK-7", confirm=True)
+		self.assertEqual(self._last(), ("call_method", RIT + "resolve_returned_unit_refund",
+			{"disposition": "DISP-1", "shipping": 0, "tax": 89.99, "credit_note": "",
+			 "refund_reference": "CHK-7"}))
+		t("DISP-1", "refund", credit_note="ACC-SINV-RET-1", confirm=True)
+		self.assertEqual(self._last()[2]["credit_note"], "ACC-SINV-RET-1")
+
+	def test_confirm_required_for_every_write(self):
+		for action in ("return_in_transit", "refund"):
+			self.refused(WriteRefused, "returned_unit_action", disposition="DISP-1", action=action)
+		self.refused(WriteRefused, "returned_unit_action", disposition="DISP-1", action="reship",
+			tracking_number="1Z9")
+
+	def test_argument_validation(self):
+		base = {"disposition": "DISP-1", "confirm": True}
+		self.refused(ValueError, "returned_unit_action", **base, action="reship")
+		self.refused(ValueError, "returned_unit_action", **base, action="refund", tracking_number="1Z9")
+		self.refused(ValueError, "returned_unit_action", **base, action="reship", tracking_number="1Z9",
+			goods=10)
+		self.refused(ValueError, "returned_unit_action", **base, action="refund", goods=-1)
+		self.refused(ValueError, "returned_unit_action", **base, action="refund", credit_note="CN",
+			goods=10)
 
 
 class GbDisposeOrder(Base):

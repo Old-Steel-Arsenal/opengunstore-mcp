@@ -1372,6 +1372,69 @@ def register_channels(mcp: Any) -> None:
         return get_client().call_method(_GB_ORDER_METHODS[key], kwargs)
 
     @mcp.tool()
+    def returned_unit_action(
+        disposition: str,
+        action: Literal["preview_refund", "return_in_transit", "reship", "refund"],
+        tracking_number: str | None = None, carrier: str | None = None,
+        goods: float | None = None, shipping: float | None = None,
+        tax: float | None = None, fee: float | None = None,
+        refund_reference: str | None = None, credit_note: str | None = None,
+        confirm: bool = False,
+    ) -> Any:
+        """A shipped gun the carrier brought back (the receiving FFL never took it).
+        disposition = the FFL Disposition that shipped it. Managers only.
+
+        * return_in_transit — cancel the disposition (FastBound deletes and undisposes
+          it), receive the gun back at its shipped cost and, for a web / GunBroker
+          order, hold it for that order. Refused for a consignment sale. confirm=true.
+        * reship (tracking_number required, carrier optional) — ship the held unit
+          again to the SAME receiving FFL; order and invoice stay. Enter the new
+          tracking on the sales channel yourself. confirm=true.
+        * preview_refund — what refund would book, without booking: {sales_invoice,
+          channel, editable, posting_date, lines [{label, account, amount}], total,
+          payment, notes}. Read-only.
+        * refund — refund on the channel FIRST, then book it: a non-stock credit note
+          for this unit plus the refund Payment Entry, and the gun is released for
+          sale. Web orders take every amount from WooCommerce's refund (amounts may
+          not be entered; refused until the refund and its breakdown are synced).
+          GunBroker orders: goods / shipping / tax (GunBroker's marketplace sales
+          tax) / fee (its service fee) as GunBroker refunded them — blank = this
+          unit's full amount; refund_reference = the refund check number, which books
+          the payment and marks the order's refund handled. credit_note = use a credit
+          note already made by hand instead (amounts then refused). Run
+          preview_refund first and show it to the user. confirm=true."""
+        key = action
+        tracking = (tracking_number or "").strip()
+        amounts = {"goods": goods, "shipping": shipping, "tax": tax, "fee": fee}
+        entered = {k: v for k, v in amounts.items() if v is not None}
+        for k, v in entered.items():
+            if isinstance(v, bool) or v < 0:
+                raise ValueError(f"{k} must be an amount of 0 or more.")
+        if key == "reship" and not tracking:
+            raise ValueError("reship needs tracking_number.")
+        if key != "reship" and (tracking or carrier):
+            raise ValueError(f"{key} takes no tracking_number / carrier.")
+        if key not in ("preview_refund", "refund") and (entered or refund_reference or credit_note):
+            raise ValueError(f"{key} takes no refund amounts, refund_reference or credit_note.")
+        if credit_note and (entered or refund_reference or key == "preview_refund"):
+            raise ValueError("credit_note replaces the booked amounts: give it alone, with action='refund'.")
+        method = "ffl_core.api.return_in_transit."
+        if key == "preview_refund":
+            return get_client().get_method(method + "preview_returned_unit_refund",
+                {"disposition": disposition, **entered,
+                 "refund_reference": (refund_reference or "").strip() or None})
+        require_confirm(f"returned_unit_action {key} {disposition}", confirm)
+        if key == "return_in_transit":
+            return get_client().call_method(method + "return_in_transit", {"disposition": disposition})
+        if key == "reship":
+            return get_client().call_method(method + "reship_returned_unit",
+                {"disposition": disposition, "tracking_number": tracking,
+                 "carrier": (carrier or "").strip()})
+        return get_client().call_method(method + "resolve_returned_unit_refund",
+            {"disposition": disposition, **entered, "credit_note": (credit_note or "").strip(),
+             "refund_reference": (refund_reference or "").strip()})
+
+    @mcp.tool()
     def gb_dispose_order(
         gunbroker_order: str, locations: dict[str, str] | None = None,
         cr_details: dict[str, str] | None = None, confirm: bool = False,

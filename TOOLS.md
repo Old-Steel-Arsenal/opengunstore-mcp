@@ -101,6 +101,7 @@ already sold. They never create, change or end a listing offer, and they all tak
 | Record the payment banked for an order | `gb_record_payment` | yes | `GunBroker Check` (needs `reference_no`) or `GunBroker Card`; `received_on` is the bank date (YYYY-MM-DD). This is what opens the Dispose gate |
 | Assign or release a unit's gun, mark a unit refunded, push the shipment or tracking, retry the invoice | `gb_order_action` | yes | Unit actions take the card's `row_name`. `assign_unit` reserves the gun |
 | **Dispose** a paid GunBroker order | `gb_dispose_order` | yes | One FFL Transfer disposition per gun plus the FastBound push, then the revenue invoice. Check the destination FFL and serials on the card first; Type 03 orders need `cr_details` |
+| A shipped gun the carrier brought back: receive it, re-ship it, or book the refund | `returned_unit_action(disposition, action)` | yes (`preview_refund` no) | `return_in_transit` cancels the disposition and holds the gun for its web / GunBroker order (not for a consignment sale). `reship` needs the new `tracking_number` and the same receiving FFL. `refund` books a non-stock credit note for the unit plus the refund payment and releases the gun: web amounts come from the synced WooCommerce refund; GunBroker takes `goods` / `shipping` / `tax` / `fee` as GunBroker refunded them (blank = full) and `refund_reference` (refund check number) to book the payment. Run `preview_refund` first. Managers only |
 | Run an order poll now | `gb_pull_orders` | yes (and switch on) | No arguments. The reply is a receipt, not a result: `{"queued": true}` only says the job was queued (a poll already running is joined, not duplicated) and carries no order count. Look at the GunBroker Order list and the Error Log for the outcome. Moving the poll's start point (`orders_since_override`) is only possible in the Desk, because winding it back re-imports old orders and re-reserves guns |
 
 **Sandbox versus live cannot be chosen from here.** It is decided solely by
@@ -495,7 +496,7 @@ present `unit_landed` as a landed cost, and do not multiply it by quantity as th
 ## 10. CPA mode (read-only accountant surface) and the report kit
 
 **Mode switch.** Set `GUNSTORE_MCP_MODE=cpa` at startup. The default `full` mode offers all
-196 tools, of which 181 register by default (the 4 distributor queue actions, the 4
+197 tools, of which 182 register by default (the 4 distributor queue actions, the 4
 GunBroker write actions and the 7 Range tools need explicit opt-in); the behaviour of `full` is unchanged. An
 unknown value refuses to start rather than silently degrading to a writable surface. In cpa
 mode the **write surface does not exist in the tool list**; it is not "present but
@@ -526,7 +527,7 @@ own POS roles.** Only tokens issued to Claude connectors (dynamically registered
 are accepted, and every call is written to the POS Connector Audit Log permanently (who,
 which connector, which tool, which arguments with secrets masked, success or failure; if the row
 cannot be written the tool does not run). The three cpa layers apply unchanged. The full
-surface is 180 tools remotely (`upload_attachment` reads a path on the server and is never
+surface is 181 tools remotely (`upload_attachment` reads a path on the server and is never
 registered remotely). The distributor queue actions never open remotely; `distributor_create_draft_order` does. The four GunBroker
 write actions open on the full connector only, where the POS deployment sets the switch
 from that store's own GunBroker setting. See the README, "Remote connector".
@@ -606,4 +607,4 @@ the arguments that schema lists (paging is usually `page` / `per_page`).
 
 ---
 
-*Total tools: 196 (12 generic + 69 dedicated + 16 distributor + 7 report tools + 7 Range tools + 10 counter-order tools + 5 customer tools + 5 gunsmith/membership tools + 8 CRM tools + 5 marketing tools + 15 compliance and store-admin tools + 7 HR tools + 30 shop-floor). 181 register by default: the 4 distributor queue actions need `GUNSTORE_MCP_DISTRIBUTOR_ACTIONS=1`, the 4 GunBroker write actions need `GUNSTORE_MCP_GUNBROKER_ACTIONS=1` and the 7 Range tools need `GUNSTORE_MCP_RANGE=1`. `GUNSTORE_MCP_MODE=cpa` registers exactly 31 of them. Matches version v0.17.0; the README and the source in `gunstore_mcp/tools/` are authoritative for behaviour.*
+*Total tools: 197 (12 generic + 70 dedicated + 16 distributor + 7 report tools + 7 Range tools + 10 counter-order tools + 5 customer tools + 5 gunsmith/membership tools + 8 CRM tools + 5 marketing tools + 15 compliance and store-admin tools + 7 HR tools + 30 shop-floor). 182 register by default: the 4 distributor queue actions need `GUNSTORE_MCP_DISTRIBUTOR_ACTIONS=1`, the 4 GunBroker write actions need `GUNSTORE_MCP_GUNBROKER_ACTIONS=1` and the 7 Range tools need `GUNSTORE_MCP_RANGE=1`. `GUNSTORE_MCP_MODE=cpa` registers exactly 31 of them. Matches version v0.17.0; the README and the source in `gunstore_mcp/tools/` are authoritative for behaviour.*

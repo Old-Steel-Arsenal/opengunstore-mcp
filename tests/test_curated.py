@@ -821,7 +821,7 @@ class CuratedTools(unittest.TestCase):
 		# This pins the CURATED bucket (register_channels included) with the GunBroker
 		# actions ON. The default is 4 lower here. The whole surface is pinned in
 		# test_modes.py and checked against the docs by tests/test_doc_counts.py.
-		self.assertEqual(len(self.tools), 69)
+		self.assertEqual(len(self.tools), 70)
 
 
 class GunBrokerActionGate(unittest.TestCase):

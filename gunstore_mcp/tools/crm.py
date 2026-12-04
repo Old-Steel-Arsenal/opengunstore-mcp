@@ -1,6 +1,11 @@
 """CRM tools: leads and deals in Frappe CRM on the POS, their notes and tasks, and opening a POS order
 from a deal, the want list, sell requests (guns offered to the store) and guns held for a deal.
 
+Staff see a deal as a *conversation* and a lead as *unsorted*: every customer's mail lands on a deal,
+and a lead only holds mail not sorted yet and other mail. A conversation staff closed is in the stage
+Done; the customer's next mail opens it again with its owner. The Inbox is the deals nobody owns that
+wait for a reply (``crm_find`` unclaimed=true, waiting_for_reply=true).
+
 Reads: ``crm_find``, ``crm_deal``, ``crm_want`` with action="list", ``crm_sell_request`` card and intake,
 ``crm_deal_hold`` list. Writes need ``confirm=true``: ``crm_lead_action``, ``crm_note_task``,
 ``crm_open_order``, ``crm_want`` add and close, ``crm_sell_request`` offer and accepted, ``crm_deal_hold``
@@ -57,13 +62,17 @@ def register(mcp: Any) -> None:
     @mcp.tool()
     def crm_find(kind: Literal["lead", "deal"] = "deal", email: str | None = None, name: str | None = None,
                  status: str | None = None, owner: str | None = None, waiting_for_reply: bool = False,
-                 other_mail: bool = False, sell_requests: bool = False, limit: int = 20) -> Any:
-        """Find CRM leads or deals, newest activity first. By customer email, part of a name, status or
-        owner; waiting_for_reply keeps those whose last mail came from the customer. Leads leave out
+                 other_mail: bool = False, sell_requests: bool = False, unclaimed: bool = False,
+                 limit: int = 20) -> Any:
+        """Find CRM deals (conversations) or leads (unsorted), newest activity first, by email, name,
+        status, owner, unclaimed or waiting for a reply. Read-only.
+
+        status "Done" is a closed conversation. unclaimed=true keeps those nobody owns;
+        waiting_for_reply keeps those whose last mail came from the customer (both: the Inbox). Leads leave out
         other mail (senders who are not customers); other_mail=true searches every lead, other mail
         included (status="Other mail" for other mail only). sell_requests=true keeps the
         deals that are guns offered to the store, each with the gun, the offer and sell_state (no offer,
-        offered, waiting for the gun, received). Read-only."""
+        offered, waiting for the gun, received)."""
         doctype = DOCTYPE[kind]
         if sell_requests and doctype != DEAL:
             raise ValueError("A sell request is a deal: use kind='deal'.")
@@ -74,8 +83,12 @@ def register(mcp: Any) -> None:
             filters.append([doctype, "lead_name", "like", f"%{name.strip()}%"])
         if status:
             filters.append([doctype, "status", "=", status])
+        if owner and unclaimed:
+            raise ValueError("owner and unclaimed=true do not go together.")
         if owner:
             filters.append([doctype, OWNER[doctype], "=", owner])
+        if unclaimed:
+            filters.append([doctype, OWNER[doctype], "is", "not set"])
         if waiting_for_reply:
             filters.append([doctype, "communication_status", "=", "Open"])
         if doctype == LEAD and not status and not other_mail:
@@ -106,15 +119,18 @@ def register(mcp: Any) -> None:
         return {"deal": record, "notes": notes, "tasks": tasks, "customer": card}
 
     @mcp.tool()
-    def crm_lead_action(action: Literal["convert", "set_status", "set_owner"], name: str,
+    def crm_lead_action(action: Literal["convert", "set_status", "set_owner", "close"], name: str,
                         kind: Literal["lead", "deal"] = "lead", status: str | None = None,
                         owner: str | None = None, confirm: bool = False) -> Any:
-        """Move a lead or deal: convert a lead to a deal, change the status (a lead off Other mail becomes
-        an ordinary lead; Won on a deal is normally set by its invoice), or change the owner. Requires
-        confirm=true."""
+        """Move a lead or deal: convert a lead to a deal (a conversation), close a conversation (the deal
+        page's Close: stage Done, its tasks closed; the customer's next mail opens it again; not a Won or
+        Lost one), change the status (a lead off Other mail becomes an ordinary lead; Won on a deal is
+        normally set by its invoice), or change the owner. Requires confirm=true."""
         doctype = DOCTYPE[kind]
         if action == "convert" and kind != "lead":
             raise ValueError("Only a lead can be converted.")
+        if action == "close" and kind != "deal":
+            raise ValueError("Only a deal (conversation) is closed: use kind='deal'.")
         if action == "set_status" and not status:
             raise ValueError("set_status needs status.")
         if action == "set_owner" and not owner:
@@ -123,6 +139,8 @@ def register(mcp: Any) -> None:
         client = get_client()
         if action == "convert":
             return client.call_method(_CONVERT, {"lead": name})
+        if action == "close":
+            return client.call_method(_API + "close_deal", {"deal": name})
         values = {"status": status} if action == "set_status" else {OWNER[doctype]: owner}
         check_fields_writable(doctype, values)
         return client.update_document(doctype, name, values)

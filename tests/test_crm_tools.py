@@ -65,6 +65,21 @@ class CRMTools(unittest.TestCase):
         self.assertEqual(self.client.list_documents.call_args.kwargs["filters"],
                          [[crm.DEAL, "deal_owner", "=", "u@x.com"], [crm.DEAL, "communication_status", "=", "Open"]])
 
+    def test_find_the_inbox(self):
+        self.t["crm_find"](unclaimed=True, waiting_for_reply=True)
+        self.assertEqual(self.client.list_documents.call_args.kwargs["filters"],
+                         [[crm.DEAL, "deal_owner", "is", "not set"], [crm.DEAL, "communication_status", "=", "Open"]])
+        with self.assertRaises(ValueError):
+            self.t["crm_find"](unclaimed=True, owner="u@x.com")
+
+    def test_close_a_conversation(self):
+        self.t["crm_lead_action"](action="close", kind="deal", name="D", confirm=True)
+        self.client.call_method.assert_called_with(crm._API + "close_deal", {"deal": "D"})
+        with self.assertRaises(ValueError):
+            self.t["crm_lead_action"](action="close", name="L", confirm=True)
+        with self.assertRaises(WriteRefused):
+            self.t["crm_lead_action"](action="close", kind="deal", name="D")
+
     def test_deal_drops_the_card_html(self):
         self.client.call_method.return_value = {"html": "<div>", "customer": "C"}
         self.assertEqual(self.t["crm_deal"]("D")["customer"], {"customer": "C"})

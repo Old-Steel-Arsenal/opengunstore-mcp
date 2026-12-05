@@ -65,6 +65,9 @@ _ALWAYS_CONFIRM_METHODS = {
     "osa_consignment.api.consignment_out.update_consignment_line_prices",
     "osa_consignment.api.consignment_out.create_consignment_out",
     "ffl_core.api.manual_order.record_payment",
+    # Emails the customer a payment link (send_payment_link).
+    "erpnext.accounts.doctype.payment_request.payment_request.make_payment_request",
+    "ffl_integrations.payments.pay_link.send_payment_link",
     # Card void/refund (POS 0.5.0): resolve books money with no gated verb in its name.
     "ffl_integrations.payments.si_reversal.resolve_card_reversal",
     "osa_consignment.api.dealer_orders.create_consignment_invoice_now",

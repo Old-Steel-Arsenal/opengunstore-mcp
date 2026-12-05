@@ -82,6 +82,7 @@ WRITES = {
     "pos_ticket": {"action": "submit", "invoice_name": "POS-1"},
     "card_terminal_charge": {"sales_invoice": "SI-1", "action": "start"},
     "charge_saved_card": {"sales_invoice": "SI-1", "saved_card": "SC-1"},
+    "send_payment_link": {"sales_invoice": "SI-1"},
     "trade_in_intake": {"seller_customer": "C1", "id_type": "State ID", "id_number": "X",
                         "payout_method": "Cash",
                         "accessories": [{"item_code": "AMMO", "qty": 2, "rate": 5}]},
@@ -123,7 +124,7 @@ class Surface(Base):
         self.assertEqual(set(self.tools), {
             "preview_order", "create_order", "update_order", "pending_order_action",
             "pos_draft_orders", "pos_ticket", "card_terminal_charge", "saved_cards",
-            "charge_saved_card", "trade_in_intake"})
+            "charge_saved_card", "trade_in_intake", "send_payment_link", "payment_links"})
 
     def test_no_registration_gate(self):
         self.assertFalse([n for n in dir(orders) if n.endswith("_ENV")])
@@ -668,6 +669,33 @@ class SavedCards(Base):
     def test_charge_refuses_a_non_positive_amount(self):
         with self.assertRaisesRegex(ValueError, "more than 0"):
             self.t("charge_saved_card")("SI-1", "SC-1", amount=0, confirm=True)
+
+
+PR = "ffl_integrations.payments.pay_link.send_payment_link"
+
+
+class PaymentLinks(Base):
+    def test_send_calls_the_pos_endpoint(self):
+        self.t("send_payment_link")("SI-1", confirm=True)
+        self.t("send_payment_link")("SI-1", amount=50, email="b@example.com", confirm=True)
+        self.assertEqual(self.client.calls, [
+            ("call_method", PR, {"sales_invoice": "SI-1", "amount": None, "email": None}),
+            ("call_method", PR, {"sales_invoice": "SI-1", "amount": 50, "email": "b@example.com"})])
+
+    def test_send_refuses_a_non_positive_amount(self):
+        with self.assertRaisesRegex(ValueError, "more than 0"):
+            self.t("send_payment_link")("SI-1", amount=0, confirm=True)
+        self.assertEqual(self.client.calls, [])
+
+    def test_list_reads_the_invoice_requests(self):
+        self.t("payment_links")("SI-1")
+        (kind, doctype, kw), = self.client.calls
+        self.assertEqual((kind, doctype), ("list_documents", "Payment Request"))
+        self.assertIn(["reference_name", "=", "SI-1"], kw["filters"])
+        self.assertIn(["reference_doctype", "=", "Sales Invoice"], kw["filters"])
+
+    def test_the_bare_method_is_confirm_gated(self):
+        self.assertTrue(generic._needs_confirm(PR))
 
 
 class TradeIn(Base):

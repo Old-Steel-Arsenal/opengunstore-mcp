@@ -74,7 +74,7 @@ Secrets stay in `.env` (loaded by the server), not in the agent config.
 
 > **Tool reference, organised by task (safety notes and alternatives included): [TOOLS.md](TOOLS.md)**
 
-197 tools total: 10 counter orders + 5 customers + 5 gunsmith/membership + 8 CRM + 5 marketing + 15 compliance/store-admin + 12 generic + 70 curated + 16 distributor + 7 CPA reports + 30 shop-floor + 7 HR + 7 Range; 182 register by default. Three opt-in sets are held back: the 4 distributor queue actions (`GUNSTORE_MCP_DISTRIBUTOR_ACTIONS=1`), the 4 GunBroker write actions (`GUNSTORE_MCP_GUNBROKER_ACTIONS=1`) and the 7 Range tools (`GUNSTORE_MCP_RANGE=1`, only for a store with the Range extension). None is registered otherwise — an absent tool cannot be talked into firing.
+199 tools total: 12 counter orders + 5 customers + 5 gunsmith/membership + 8 CRM + 5 marketing + 15 compliance/store-admin + 12 generic + 70 curated + 16 distributor + 7 CPA reports + 30 shop-floor + 7 HR + 7 Range; 184 register by default. Three opt-in sets are held back: the 4 distributor queue actions (`GUNSTORE_MCP_DISTRIBUTOR_ACTIONS=1`), the 4 GunBroker write actions (`GUNSTORE_MCP_GUNBROKER_ACTIONS=1`) and the 7 Range tools (`GUNSTORE_MCP_RANGE=1`, only for a store with the Range extension). None is registered otherwise — an absent tool cannot be talked into firing.
 
 **Modes**: `GUNSTORE_MCP_MODE=cpa` starts a read-only accountant surface —
 exactly 31 tools (the write surface is never registered), a per-name read-only
@@ -178,6 +178,7 @@ claude mcp add gunstore-pos-cpa --scope user \
 | `pending_order_action` | fulfil from stock, re-source a line, open the pickup ticket, resend the agreement (`confirm`) |
 | `pos_draft_orders` / `pos_ticket` | tickets parked at the register (read-only) / open, tender, card start/poll/cancel, submit a ticket (`confirm` except `poll_card`) |
 | `card_terminal_charge` / `saved_cards` / `charge_saved_card` | counter terminal charge on a Sales Invoice (`confirm` for start and cancel) / cards on file (read-only) / charge a card on file (`confirm`; managers) |
+| `send_payment_link` / `payment_links` | email the customer a link to pay a Sales Invoice online (`confirm`) / the links sent for an invoice (read-only) |
 | `trade_in_intake` | buy a gun from a walk-in seller and pay them now (`confirm`) |
 
 ### Customers, gunsmith, memberships (`tools/customers.py`, `tools/services.py`)
@@ -308,7 +309,7 @@ so an assistant with two stores connected can check before it writes.
   `ffl_core/api/connector.py` and the Connector Audit Log doctype.
 - A user with **Restrict IP** set cannot use the connector: calls reach the POS from
   the connector (and ultimately from Claude's servers), never from the user's IP.
-- `cpa` mode keeps all three read-only layers. The full surface is **181 tools**
+- `cpa` mode keeps all three read-only layers. The full surface is **183 tools**
   remotely: `upload_attachment` reads a path on the *server* and is never registered
   there. The distributor queue actions never open remotely (the server refuses to start;
   `distributor_create_draft_order` is not one of them and is there);

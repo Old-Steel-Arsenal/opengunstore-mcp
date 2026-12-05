@@ -82,6 +82,7 @@ WRITES = {
     "pos_ticket": {"action": "submit", "invoice_name": "POS-1"},
     "card_terminal_charge": {"sales_invoice": "SI-1", "action": "start"},
     "charge_saved_card": {"sales_invoice": "SI-1", "saved_card": "SC-1"},
+    "send_payment_link": {"sales_invoice": "SI-1"},
     "trade_in_intake": {"seller_customer": "C1", "id_type": "State ID", "id_number": "X",
                         "payout_method": "Cash",
                         "accessories": [{"item_code": "AMMO", "qty": 2, "rate": 5}]},
@@ -123,7 +124,7 @@ class Surface(Base):
         self.assertEqual(set(self.tools), {
             "preview_order", "create_order", "update_order", "pending_order_action",
             "pos_draft_orders", "pos_ticket", "card_terminal_charge", "saved_cards",
-            "charge_saved_card", "trade_in_intake"})
+            "charge_saved_card", "trade_in_intake", "send_payment_link", "payment_links"})
 
     def test_no_registration_gate(self):
         self.assertFalse([n for n in dir(orders) if n.endswith("_ENV")])
@@ -668,6 +669,45 @@ class SavedCards(Base):
     def test_charge_refuses_a_non_positive_amount(self):
         with self.assertRaisesRegex(ValueError, "more than 0"):
             self.t("charge_saved_card")("SI-1", "SC-1", amount=0, confirm=True)
+
+
+PR = "erpnext.accounts.doctype.payment_request.payment_request.make_payment_request"
+
+
+class PaymentLinks(Base):
+    def test_send_submits_a_request_and_returns_the_link(self):
+        self.client.replies[PR] = {"name": "PR-1", "docstatus": 1, "status": "Requested",
+                                   "email_to": "a@example.com", "grand_total": 250.0,
+                                   "payment_url": "https://pos.example/pay#t=x",
+                                   "pay_link_expires": "2026-12-18", "message": "<p>long</p>"}
+        out = self.t("send_payment_link")("SI-1", confirm=True)
+        self.assertEqual(self.client.calls, [("call_method", PR, {
+            "dt": "Sales Invoice", "dn": "SI-1", "recipient_id": None, "submit_doc": 1})])
+        self.assertEqual(out, {"payment_request": "PR-1", "status": "Requested",
+                               "email_to": "a@example.com", "amount": 250.0,
+                               "payment_url": "https://pos.example/pay#t=x",
+                               "expires": "2026-12-18"})
+
+    def test_send_to_a_typed_address(self):
+        self.client.replies[PR] = {"name": "PR-1", "docstatus": 1}
+        self.t("send_payment_link")("SI-1", email="b@example.com", confirm=True)
+        self.assertEqual(self.client.calls[0][2]["recipient_id"], "b@example.com")
+
+    def test_an_existing_draft_is_reported_as_not_sent(self):
+        self.client.replies[PR] = {"name": "PR-9", "docstatus": 0}
+        out = self.t("send_payment_link")("SI-1", confirm=True)
+        self.assertIs(out["sent"], False)
+        self.assertIn("PR-9", out["note"])
+
+    def test_list_reads_the_invoice_requests(self):
+        self.t("payment_links")("SI-1")
+        (kind, doctype, kw), = self.client.calls
+        self.assertEqual((kind, doctype), ("list_documents", "Payment Request"))
+        self.assertIn(["reference_name", "=", "SI-1"], kw["filters"])
+        self.assertIn(["reference_doctype", "=", "Sales Invoice"], kw["filters"])
+
+    def test_the_bare_method_is_confirm_gated(self):
+        self.assertTrue(generic._needs_confirm(PR))
 
 
 class TradeIn(Base):

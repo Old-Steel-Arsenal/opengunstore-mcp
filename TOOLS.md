@@ -281,6 +281,8 @@ cpa surface: they read and write customer and ticket data.
 | Charge a card on the counter terminal against a submitted Sales Invoice | `card_terminal_charge(action=start\|poll\|cancel)` | `start` and `cancel` | A second `start` returns the charge already waiting. `{skip: true}` means no processor is live: use the standalone terminal and `record_payment` |
 | A customer's cards on file | `saved_cards` | no | Brand, last four, expiry; never the token |
 | Charge a card on file with no customer present | `charge_saved_card` | yes | Managers only. If the answer is lost, call again with the same arguments: the POS looks the charge up instead of charging twice |
+| Email the customer a link to pay a Sales Invoice's balance online | `send_payment_link` | yes | A Payment Request for the balance, good for 14 days. Sent to the invoice contact, else the customer's primary contact, else the customer's email, unless `email` is given; refused when there is none. The POS records the payment once the processor confirms it. Needs a POS release with payment links |
+| The payment links sent for a Sales Invoice | `payment_links` | no | Status (Requested / Partially Paid / Paid), amount, outstanding, recipient, expiry, link |
 
 `pos_ticket` needs a POS release that ships `ffl_core.api.pos_ticket.open_ticket` (for
 `open`) and `ffl_integrations.payments.api.card_tender_mode` (for card tenders); an older
@@ -496,7 +498,7 @@ present `unit_landed` as a landed cost, and do not multiply it by quantity as th
 ## 10. CPA mode (read-only accountant surface) and the report kit
 
 **Mode switch.** Set `GUNSTORE_MCP_MODE=cpa` at startup. The default `full` mode offers all
-197 tools, of which 182 register by default (the 4 distributor queue actions, the 4
+199 tools, of which 184 register by default (the 4 distributor queue actions, the 4
 GunBroker write actions and the 7 Range tools need explicit opt-in); the behaviour of `full` is unchanged. An
 unknown value refuses to start rather than silently degrading to a writable surface. In cpa
 mode the **write surface does not exist in the tool list**; it is not "present but
@@ -527,7 +529,7 @@ own POS roles.** Only tokens issued to Claude connectors (dynamically registered
 are accepted, and every call is written to the POS Connector Audit Log permanently (who,
 which connector, which tool, which arguments with secrets masked, success or failure; if the row
 cannot be written the tool does not run). The three cpa layers apply unchanged. The full
-surface is 181 tools remotely (`upload_attachment` reads a path on the server and is never
+surface is 183 tools remotely (`upload_attachment` reads a path on the server and is never
 registered remotely). The distributor queue actions never open remotely; `distributor_create_draft_order` does. The four GunBroker
 write actions open on the full connector only, where the POS deployment sets the switch
 from that store's own GunBroker setting. See the README, "Remote connector".
@@ -607,4 +609,4 @@ the arguments that schema lists (paging is usually `page` / `per_page`).
 
 ---
 
-*Total tools: 197 (12 generic + 70 dedicated + 16 distributor + 7 report tools + 7 Range tools + 10 counter-order tools + 5 customer tools + 5 gunsmith/membership tools + 8 CRM tools + 5 marketing tools + 15 compliance and store-admin tools + 7 HR tools + 30 shop-floor). 182 register by default: the 4 distributor queue actions need `GUNSTORE_MCP_DISTRIBUTOR_ACTIONS=1`, the 4 GunBroker write actions need `GUNSTORE_MCP_GUNBROKER_ACTIONS=1` and the 7 Range tools need `GUNSTORE_MCP_RANGE=1`. `GUNSTORE_MCP_MODE=cpa` registers exactly 31 of them. Matches version v0.17.0; the README and the source in `gunstore_mcp/tools/` are authoritative for behaviour.*
+*Total tools: 199 (12 generic + 70 dedicated + 16 distributor + 7 report tools + 7 Range tools + 12 counter-order tools + 5 customer tools + 5 gunsmith/membership tools + 8 CRM tools + 5 marketing tools + 15 compliance and store-admin tools + 7 HR tools + 30 shop-floor). 184 register by default: the 4 distributor queue actions need `GUNSTORE_MCP_DISTRIBUTOR_ACTIONS=1`, the 4 GunBroker write actions need `GUNSTORE_MCP_GUNBROKER_ACTIONS=1` and the 7 Range tools need `GUNSTORE_MCP_RANGE=1`. `GUNSTORE_MCP_MODE=cpa` registers exactly 31 of them. Matches version v0.17.0; the README and the source in `gunstore_mcp/tools/` are authoritative for behaviour.*

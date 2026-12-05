@@ -16,7 +16,7 @@ action works on the current POS.
 
 Split by consequence:
 
-* reads — ``preview_order``, ``pos_draft_orders``, ``saved_cards``; registered in full mode and
+* reads — ``preview_order``, ``pos_draft_orders``, ``saved_cards``, ``payment_links``; registered in full mode and
   on the remote connector, never on the cpa surface (they read customers and open tickets).
 * writes — every one needs ``confirm=true``, except two harmless steps: ``create_order`` with
   ``save_as_draft=true`` (a shared draft that reserves nothing) and the card polls
@@ -45,6 +45,8 @@ _DRAFT_STATUS = "ffl_core.api.pos_order_status.draft_order_status"   # GET-only
 _ENSURE_ITEM = "ffl_integrations.distributor.api.ensure_dropship_item"
 _OPEN_TICKET = "ffl_core.api.pos_ticket.open_ticket"                 # NEW POS endpoint
 _CARD_MODE = _PAY + "card_tender_mode"                                # NEW POS endpoint
+# ERPNext's own; POS 371+ (payments/pay_link.py) addresses it to the customer and adds the link.
+_MAKE_PAYMENT_REQUEST = "erpnext.accounts.doctype.payment_request.payment_request.make_payment_request"
 
 # Every write a tool here reaches. Each must also be confirm-gated on the bare
 # frappe_run_method path (generic._ALWAYS_CONFIRM_METHODS or the verb regex).
@@ -53,7 +55,7 @@ WRITE_METHODS = frozenset({
     _MO + "fulfill_from_stock", _MO + "resource_line", _PICKUP, _MO + "resend_order_agreement",
     _OPEN_TICKET, _PAY + "charge_pos_invoice", _PAY + "cancel_pos_charge",
     _PAY + "refund_pos_invoice", _PAY + "charge_sales_invoice", _PAY + "cancel_sales_invoice_charge",
-    _SC + "charge_saved_card", _TI + "create_trade_in_intake",
+    _SC + "charge_saved_card", _TI + "create_trade_in_intake", _MAKE_PAYMENT_REQUEST,
 })
 
 _SOURCES = ("stock", "dropship", "to_store")
@@ -863,6 +865,44 @@ def register(mcp: Any) -> None:
         require_confirm(f"charge_saved_card {sales_invoice} {saved_card}", confirm)
         return get_client().call_method(_SC + "charge_saved_card", {
             "sales_invoice": sales_invoice, "saved_card": saved_card, "amount": amount})
+
+    # ===================================================== payment links
+
+    @mcp.tool()
+    def send_payment_link(sales_invoice: str, email: str | None = None,
+                          confirm: bool = False) -> Any:
+        """Email the customer a link to pay a submitted Sales Invoice's balance by card on the
+        card processor's page (a Payment Request; good for 14 days). email blank = the
+        invoice contact, else the customer's primary contact, else the customer's email; none
+        of them = refused. The POS records the payment once the processor confirms it.
+        Returns {payment_request, status, email_to, amount, payment_url, expires}.
+        confirm=true."""
+        require_confirm(f"send_payment_link {sales_invoice}", confirm)
+        pr = get_client().call_method(_MAKE_PAYMENT_REQUEST, {
+            "dt": "Sales Invoice", "dn": sales_invoice, "recipient_id": email or None,
+            "submit_doc": 1})
+        out = {"payment_request": pr.get("name"), "status": pr.get("status"),
+               "email_to": pr.get("email_to"), "amount": pr.get("grand_total"),
+               "payment_url": pr.get("payment_url"), "expires": pr.get("pay_link_expires")}
+        if pr.get("docstatus") != 1:
+            # ERPNext hands back an existing draft request instead of making a new one.
+            out["sent"] = False
+            out["note"] = (f"Draft {pr.get('name')} already existed for this invoice and was not "
+                           "sent. Submit it with frappe_submit_document, or delete it and call again.")
+        return out
+
+    @mcp.tool()
+    def payment_links(sales_invoice: str) -> Any:
+        """The payment links (Payment Requests) sent for a Sales Invoice, newest first: name,
+        status (Requested / Partially Paid / Paid / Cancelled), amount, outstanding, email_to,
+        expires, payment_url. Read-only."""
+        return get_client().list_documents(
+            "Payment Request",
+            fields=["name", "status", "docstatus", "grand_total", "outstanding_amount",
+                    "email_to", "pay_link_expires", "payment_url", "creation"],
+            filters=[["reference_doctype", "=", "Sales Invoice"],
+                     ["reference_name", "=", sales_invoice]],
+            order_by="creation desc", limit=20)
 
     # ===================================================== walk-in trade-in
 

@@ -191,9 +191,9 @@ claude mcp add gunstore-pos-cpa --scope user \
 ### CRM (`tools/crm.py`)
 | Tool | Purpose |
 |---|---|
-| `crm_find` / `crm_deal` | leads and deals by email, name, status, owner, or waiting for a reply / one deal with its notes, tasks and customer card (read-only) |
+| `crm_find` / `crm_deal` | conversations (deals) and unsorted (leads) by email, name, status, owner, unclaimed, or waiting for a reply / one deal with its notes, tasks and customer card (read-only) |
 | `crm_want` | the want list: `list` (read), `add` to a deal's contact, `close` (`confirm`); a fitting arrival gives the owner a task |
-| `crm_lead_action` / `crm_note_task` / `crm_open_order` | convert a lead, change a status or owner / add a note or task / save a deal as a Create Order draft (`confirm`) |
+| `crm_lead_action` / `crm_note_task` / `crm_open_order` | convert a lead, close a conversation, change a status or owner / add a note or task / save a deal as a Create Order draft (`confirm`) |
 | `crm_sell_request` | a gun offered to the store: `card` and `intake` (read), `offer` an amount, `accepted` (`confirm`); books nothing |
 | `crm_deal_hold` | guns held for a deal: `list` (read), `hold` serials, `extend`, `release` (`confirm`) |
 

@@ -671,33 +671,21 @@ class SavedCards(Base):
             self.t("charge_saved_card")("SI-1", "SC-1", amount=0, confirm=True)
 
 
-PR = "erpnext.accounts.doctype.payment_request.payment_request.make_payment_request"
+PR = "ffl_integrations.payments.pay_link.send_payment_link"
 
 
 class PaymentLinks(Base):
-    def test_send_submits_a_request_and_returns_the_link(self):
-        self.client.replies[PR] = {"name": "PR-1", "docstatus": 1, "status": "Requested",
-                                   "email_to": "a@example.com", "grand_total": 250.0,
-                                   "payment_url": "https://pos.example/pay#t=x",
-                                   "pay_link_expires": "2026-12-18", "message": "<p>long</p>"}
-        out = self.t("send_payment_link")("SI-1", confirm=True)
-        self.assertEqual(self.client.calls, [("call_method", PR, {
-            "dt": "Sales Invoice", "dn": "SI-1", "recipient_id": None, "submit_doc": 1})])
-        self.assertEqual(out, {"payment_request": "PR-1", "status": "Requested",
-                               "email_to": "a@example.com", "amount": 250.0,
-                               "payment_url": "https://pos.example/pay#t=x",
-                               "expires": "2026-12-18"})
+    def test_send_calls_the_pos_endpoint(self):
+        self.t("send_payment_link")("SI-1", confirm=True)
+        self.t("send_payment_link")("SI-1", amount=50, email="b@example.com", confirm=True)
+        self.assertEqual(self.client.calls, [
+            ("call_method", PR, {"sales_invoice": "SI-1", "amount": None, "email": None}),
+            ("call_method", PR, {"sales_invoice": "SI-1", "amount": 50, "email": "b@example.com"})])
 
-    def test_send_to_a_typed_address(self):
-        self.client.replies[PR] = {"name": "PR-1", "docstatus": 1}
-        self.t("send_payment_link")("SI-1", email="b@example.com", confirm=True)
-        self.assertEqual(self.client.calls[0][2]["recipient_id"], "b@example.com")
-
-    def test_an_existing_draft_is_reported_as_not_sent(self):
-        self.client.replies[PR] = {"name": "PR-9", "docstatus": 0}
-        out = self.t("send_payment_link")("SI-1", confirm=True)
-        self.assertIs(out["sent"], False)
-        self.assertIn("PR-9", out["note"])
+    def test_send_refuses_a_non_positive_amount(self):
+        with self.assertRaisesRegex(ValueError, "more than 0"):
+            self.t("send_payment_link")("SI-1", amount=0, confirm=True)
+        self.assertEqual(self.client.calls, [])
 
     def test_list_reads_the_invoice_requests(self):
         self.t("payment_links")("SI-1")

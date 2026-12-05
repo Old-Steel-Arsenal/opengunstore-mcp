@@ -52,7 +52,7 @@ METHOD_TO_TOOL: dict[str, str] = {
     # charge_saved_card
     "ffl_integrations.payments.saved_cards.charge_saved_card": "charge_saved_card",
     # send_payment_link
-    "erpnext.accounts.doctype.payment_request.payment_request.make_payment_request": "send_payment_link",
+    "ffl_integrations.payments.pay_link.send_payment_link": "send_payment_link",
     # trade_in_intake
     "ffl_core.api.trade_in.create_trade_in_intake": "trade_in_intake",
     "ffl_core.api.trade_in.seller_defaults": "trade_in_intake",

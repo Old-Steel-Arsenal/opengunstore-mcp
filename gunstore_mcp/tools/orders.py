@@ -45,8 +45,7 @@ _DRAFT_STATUS = "ffl_core.api.pos_order_status.draft_order_status"   # GET-only
 _ENSURE_ITEM = "ffl_integrations.distributor.api.ensure_dropship_item"
 _OPEN_TICKET = "ffl_core.api.pos_ticket.open_ticket"                 # NEW POS endpoint
 _CARD_MODE = _PAY + "card_tender_mode"                                # NEW POS endpoint
-# ERPNext's own; POS 371+ (payments/pay_link.py) addresses it to the customer and adds the link.
-_MAKE_PAYMENT_REQUEST = "erpnext.accounts.doctype.payment_request.payment_request.make_payment_request"
+_SEND_LINK = "ffl_integrations.payments.pay_link.send_payment_link"   # POS with payment links
 
 # Every write a tool here reaches. Each must also be confirm-gated on the bare
 # frappe_run_method path (generic._ALWAYS_CONFIRM_METHODS or the verb regex).
@@ -55,7 +54,7 @@ WRITE_METHODS = frozenset({
     _MO + "fulfill_from_stock", _MO + "resource_line", _PICKUP, _MO + "resend_order_agreement",
     _OPEN_TICKET, _PAY + "charge_pos_invoice", _PAY + "cancel_pos_charge",
     _PAY + "refund_pos_invoice", _PAY + "charge_sales_invoice", _PAY + "cancel_sales_invoice_charge",
-    _SC + "charge_saved_card", _TI + "create_trade_in_intake", _MAKE_PAYMENT_REQUEST,
+    _SC + "charge_saved_card", _TI + "create_trade_in_intake", _SEND_LINK,
 })
 
 _SOURCES = ("stock", "dropship", "to_store")
@@ -869,27 +868,20 @@ def register(mcp: Any) -> None:
     # ===================================================== payment links
 
     @mcp.tool()
-    def send_payment_link(sales_invoice: str, email: str | None = None,
-                          confirm: bool = False) -> Any:
-        """Email the customer a link to pay a submitted Sales Invoice's balance by card on the
-        card processor's page (a Payment Request; good for 14 days). email blank = the
-        invoice contact, else the customer's primary contact, else the customer's email; none
-        of them = refused. The POS records the payment once the processor confirms it.
-        Returns {payment_request, status, email_to, amount, payment_url, expires}.
-        confirm=true."""
+    def send_payment_link(sales_invoice: str, amount: float | None = None,
+                          email: str | None = None, confirm: bool = False) -> Any:
+        """Email the customer a link to pay a submitted Sales Invoice by card on the card
+        processor's page (good for 14 days). amount blank = the whole balance, less = a
+        deposit. email blank = the customer's email on file (refused when there is none); a
+        typed address is also saved on a customer who has none. An unpaid earlier link on the
+        invoice is cancelled, so the customer holds one. The POS records the payment once the
+        processor confirms it. Counter staff may send. Returns {payment_request, email_to,
+        amount, expires}. confirm=true."""
+        if amount is not None and amount <= 0:
+            raise ValueError("amount must be more than 0 (blank = the whole balance).")
         require_confirm(f"send_payment_link {sales_invoice}", confirm)
-        pr = get_client().call_method(_MAKE_PAYMENT_REQUEST, {
-            "dt": "Sales Invoice", "dn": sales_invoice, "recipient_id": email or None,
-            "submit_doc": 1})
-        out = {"payment_request": pr.get("name"), "status": pr.get("status"),
-               "email_to": pr.get("email_to"), "amount": pr.get("grand_total"),
-               "payment_url": pr.get("payment_url"), "expires": pr.get("pay_link_expires")}
-        if pr.get("docstatus") != 1:
-            # ERPNext hands back an existing draft request instead of making a new one.
-            out["sent"] = False
-            out["note"] = (f"Draft {pr.get('name')} already existed for this invoice and was not "
-                           "sent. Submit it with frappe_submit_document, or delete it and call again.")
-        return out
+        return get_client().call_method(_SEND_LINK, {
+            "sales_invoice": sales_invoice, "amount": amount, "email": email or None})
 
     @mcp.tool()
     def payment_links(sales_invoice: str) -> Any:

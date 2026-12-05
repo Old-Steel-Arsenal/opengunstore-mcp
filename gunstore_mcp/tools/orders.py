@@ -874,8 +874,9 @@ def register(mcp: Any) -> None:
         processor's page (good for 14 days). amount blank = the whole balance, less = a
         deposit. email blank = the customer's email on file (refused when there is none); a
         typed address is also saved on a customer who has none. An unpaid earlier link on the
-        invoice is cancelled, so the customer holds one. The POS records the payment once the
-        processor confirms it. Counter staff may send. Returns {payment_request, email_to,
+        invoice is replaced, so the customer holds one; refused while the customer may still be
+        paying on it. The POS records the payment once the processor confirms it. Sales User /
+        Sales Manager / System Manager may send. Returns {payment_request, email_to,
         amount, expires}. confirm=true."""
         if amount is not None and amount <= 0:
             raise ValueError("amount must be more than 0 (blank = the whole balance).")

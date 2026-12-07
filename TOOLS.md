@@ -600,7 +600,9 @@ The full connector also serves skills (extension `io.modelcontextprotocol/skills
 walk-throughs of a POS workflow, which a client loads only when a task needs one. They live
 in `gunstore_mcp/skill_files/<name>/SKILL.md`, ship with the server and are the same on
 every store, so nothing store-specific goes in them. `tests/test_skills.py` fails when a
-skill names a tool or argument the full connector does not have.
+skill names a tool the full connector does not have, or writes `tool(arg, ...)` with an
+argument that tool does not take. Keys inside an argument's value and prose are not
+checked: read a skill against the tool's docstring when changing either.
 
 | Skill | Covers |
 |---|---|

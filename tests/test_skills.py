@@ -74,6 +74,21 @@ class Content(_Fresh, unittest.TestCase):
                     self.assertTrue(word in surface or word in arguments or word in NOT_ARGUMENTS,
                                     f"{s.name} names `{word}`, which is no tool or argument")
 
+    def test_arguments_in_a_call_belong_to_that_tool(self):
+        """`tool(arg, other=value)` in a skill: every argument name is one of that tool's."""
+        _, surface = _full_surface()
+        for s in SKILLS:
+            text = s.files[s.uri].decode()
+            for tool, inner in re.findall(r"`([a-z][a-z0-9_]*)\(([^`]*)\)`", text):
+                inner = re.sub(r"\[[^\]]*\]|\{[^}]*\}", "", inner)  # values, not names
+                for part in inner.split(","):
+                    name = part.split("=")[0].strip()
+                    if not name or name == "...":
+                        continue
+                    with self.subTest(skill=s.name, call=f"{tool}({name})"):
+                        self.assertIn(tool, surface)
+                        self.assertIn(name, surface[tool])
+
     def test_store_names_stay_out(self):
         for s in SKILLS:
             for data in s.files.values():

@@ -29,9 +29,13 @@ counter-firearm-sale steps.
 
 ## Cancelling
 
-`cancel_order` with a `reason` reverses everything in order: the disposition, the stock,
+A counter, phone or dealer order: `cancel_order` with a `reason` reverses everything in order: the disposition, the stock,
 the bound-book entry, the ShipStation shipment and the money collected (`refund_mode`,
 `refund_reference`). Use it instead of cancelling documents one by one.
+
+A web order is cancelled and refunded in WooCommerce, never with `cancel_order`; then
+`web_order_action(action=reconcile_refund)` nets its Sales Invoice against the refund. If
+its guns were already disposed, stop and ask the user.
 
 ## Checks
 

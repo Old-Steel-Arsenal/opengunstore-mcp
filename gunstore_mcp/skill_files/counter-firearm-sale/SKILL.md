@@ -21,8 +21,8 @@ never create a duplicate.
   without an open register shift.
 - Tickets already parked: `pos_draft_orders` shows what each still needs (due, card,
   4473 and NICS status).
-- Before opening, `preview_order` with the same items shows whether each serial is free,
-  its tag price, tax, and whether a price needs a manager.
+- Before opening, `preview_order(customer, items=[{item_code, rate, serial}])` shows whether
+  each serial is free, its tag price, tax, and whether that rate needs a manager.
 
 ## 3. 4473
 
@@ -33,8 +33,9 @@ returns a `state` and a `next_step`: follow the `next_step`. `completed`: the 44
 done. `repaired_from_ledger`: every gun already had a committed Retail Sale disposition and
 the stale flags were restored. `fb_unreachable`: FastBound did not answer.
 
-A form the normal flow left open: `resolve_4473` - `attest_paper` only in Paper 4473 Mode
-and only when the staff member says the paper form was completed; `redo` and `abandon` are
+A form the normal flow left open: `resolve_4473` - `attest_paper` only in Paper 4473 Mode,
+only when the staff member says the paper form was completed, and only on the remote
+connector (it records the signed-in user as the attester); `redo` and `abandon` are
 manager actions with a reason. A 4473 that is complete in FastBound but never synced back:
 `manager_override_4473` with a reason, then reconcile the bound book, because it does not
 push to FastBound.

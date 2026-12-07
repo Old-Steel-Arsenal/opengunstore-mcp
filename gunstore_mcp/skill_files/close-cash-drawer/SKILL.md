@@ -17,7 +17,7 @@ moved through the drawer and is not there yet with
 
 - An expense needs `expense_account` (one of the accounts `cash_drawer_today` lists) and a
   `memo`, and has a cap. A receipt photo is optional: the user uploads it in the POS as a
-  private file and you pass its `file_url`.
+  private file and you pass its file URL as `receipt`.
 - Money paid to a person selling a gun is booked with the receipt (receive-goods), not here.
 
 ## 2. Preview
@@ -37,8 +37,9 @@ previewed `expected`. If the books moved since the preview it is refused: previe
 
 ## Undo
 
-`cash_drawer_undo` takes one `entry` or the latest `close` (manager). An entry cannot be
-undone once a count came after it. Undoing a close does not reopen the POS shifts.
+Every undo is a manager action. `cash_drawer_undo` takes one `entry` or the latest
+`close`. An entry cannot be undone once a count came after it, and undoing a seller payment
+needs a System Manager. Undoing a close does not reopen the POS shifts.
 
 ## Reports
 

@@ -71,6 +71,12 @@ def load(root: Path = ROOT) -> list[Skill]:
             raise ValueError(f"{skill_md}: frontmatter needs name: {directory.name} and a description.")
         files = {f"skill://{directory.name}/{p.relative_to(directory).as_posix()}": p.read_bytes()
                  for p in sorted(directory.rglob("*")) if p.is_file()}
+        for uri, data in files.items():
+            try:
+                data.decode("utf-8")
+            except UnicodeDecodeError:
+                # lazy: text only; serve a binary file as a blob resource when one is needed.
+                raise ValueError(f"{uri}: skill files must be UTF-8 text.") from None
         skills.append(Skill(directory.name, fields, files))
     return skills
 

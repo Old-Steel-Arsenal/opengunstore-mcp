@@ -594,6 +594,26 @@ the arguments that schema lists (paging is usually `page` / `per_page`).
 - Results longer than 150,000 characters are cut; ask for a smaller page.
 - Setup, gates, audit and errors: README, "Website connector".
 
+## 10c. Workflow skills (Skills over MCP)
+
+The full connector also serves skills (extension `io.modelcontextprotocol/skills`): short
+walk-throughs of a POS workflow, which a client loads only when a task needs one. They live
+in `gunstore_mcp/skill_files/<name>/SKILL.md`, ship with the server and are the same on
+every store, so nothing store-specific goes in them. `tests/test_skills.py` fails when a
+skill names a tool the full connector does not have, or writes `tool(arg, ...)` with an
+argument that tool does not take. Keys inside an argument's value and prose are not
+checked: read a skill against the tool's docstring when changing either.
+
+| Skill | Covers |
+|---|---|
+| `receive-goods` | Which receiving route to use, checks before booking, paying a private seller |
+| `ship-firearm-order` | Pending Order queue: payment, FFL check, dispose, shipment; web orders; cancelling |
+| `counter-firearm-sale` | Register ticket, 4473 in FastBound, payment and submit, unsticking a 4473 |
+| `close-cash-drawer` | Drawer entries, preview, close, undo |
+
+Clients show them as `<connector>:<skill>`. An Owner has to
+turn on Skills over MCP in the organization's connector settings first (Team plan; not yet on Enterprise).
+
 ## 11. What this MCP cannot do (use another route)
 
 | Cannot do | Alternative |
@@ -612,4 +632,4 @@ the arguments that schema lists (paging is usually `page` / `per_page`).
 
 ---
 
-*Total tools: 199 (12 generic + 70 dedicated + 16 distributor + 7 report tools + 7 Range tools + 12 counter-order tools + 5 customer tools + 5 gunsmith/membership tools + 8 CRM tools + 5 marketing tools + 15 compliance and store-admin tools + 7 HR tools + 30 shop-floor). 184 register by default: the 4 distributor queue actions need `GUNSTORE_MCP_DISTRIBUTOR_ACTIONS=1`, the 4 GunBroker write actions need `GUNSTORE_MCP_GUNBROKER_ACTIONS=1` and the 7 Range tools need `GUNSTORE_MCP_RANGE=1`. `GUNSTORE_MCP_MODE=cpa` registers exactly 31 of them. Matches version v0.18.0; the README and the source in `gunstore_mcp/tools/` are authoritative for behaviour.*
+*Total tools: 199 (12 generic + 70 dedicated + 16 distributor + 7 report tools + 7 Range tools + 12 counter-order tools + 5 customer tools + 5 gunsmith/membership tools + 8 CRM tools + 5 marketing tools + 15 compliance and store-admin tools + 7 HR tools + 30 shop-floor). 184 register by default: the 4 distributor queue actions need `GUNSTORE_MCP_DISTRIBUTOR_ACTIONS=1`, the 4 GunBroker write actions need `GUNSTORE_MCP_GUNBROKER_ACTIONS=1` and the 7 Range tools need `GUNSTORE_MCP_RANGE=1`. `GUNSTORE_MCP_MODE=cpa` registers exactly 31 of them. Matches version v0.19.0; the README and the source in `gunstore_mcp/tools/` are authoritative for behaviour.*

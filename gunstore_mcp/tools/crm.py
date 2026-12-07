@@ -143,7 +143,13 @@ def register(mcp: Any) -> None:
             return client.call_method(_API + "close_deal", {"deal": name})
         values = {"status": status} if action == "set_status" else {OWNER[doctype]: owner}
         check_fields_writable(doctype, values)
-        return client.update_document(doctype, name, values)
+        result = client.update_document(doctype, name, values)
+        if action == "set_owner":
+            # CRM shows a record's people from its assignments, not the owner field: assign the owner
+            # too, as CRM's own Assign To does, so they are notified and the record lists them.
+            client.call_method("frappe.desk.form.assign_to.add",
+                               {"assign_to": [owner], "doctype": doctype, "name": name})
+        return result
 
     @mcp.tool()
     def crm_note_task(what: Literal["note", "task"], kind: Literal["lead", "deal"], name: str, title: str,

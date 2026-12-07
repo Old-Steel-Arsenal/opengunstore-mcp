@@ -91,6 +91,8 @@ class CRMTools(unittest.TestCase):
         self.client.update_document.assert_called_with(crm.LEAD, "L", {"status": "New"})
         self.t["crm_lead_action"](action="set_owner", kind="deal", name="D", owner="u", confirm=True)
         self.client.update_document.assert_called_with(crm.DEAL, "D", {"deal_owner": "u"})
+        self.client.call_method.assert_called_with("frappe.desk.form.assign_to.add",
+                                                   {"assign_to": ["u"], "doctype": crm.DEAL, "name": "D"})
 
     def test_lead_action_checks_come_first(self):
         for kwargs in ({"action": "convert", "kind": "deal", "name": "D"}, {"action": "set_status", "name": "L"},

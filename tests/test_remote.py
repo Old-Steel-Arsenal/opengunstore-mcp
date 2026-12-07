@@ -322,14 +322,14 @@ class HttpApp(_Fresh, unittest.TestCase):
 		import asyncio as aio
 
 		from gunstore_mcp import server
-		from mcp.server.fastmcp import FastMCP
+		from mcp.server.mcpserver import MCPServer
 		for mode in ("cpa", "full"):
-			plain, threaded = FastMCP("p"), FastMCP("t")
+			plain, threaded = MCPServer("p"), MCPServer("t")
 			with _env({"GUNSTORE_MCP_MODE": mode}):
 				server.register_tools(plain, mode)
 				server.register_tools(server.ThreadedMCP(threaded, mode), mode)
-			a = {t.name: t.inputSchema for t in aio.run(plain.list_tools())}
-			b = {t.name: t.inputSchema for t in aio.run(threaded.list_tools())}
+			a = {t.name: t.input_schema for t in aio.run(plain.list_tools())}
+			b = {t.name: t.input_schema for t in aio.run(threaded.list_tools())}
 			self.assertEqual(a, b, mode)
 
 	def _gated(self, extra):

@@ -21,23 +21,128 @@ from __future__ import annotations
 
 import functools
 import inspect
+import json
+import logging
+import traceback
 from urllib.parse import urlparse
 
 import anyio
 
 from mcp.server.auth.settings import AuthSettings
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
+from mcp.types import ElicitRequest, ElicitRequestFormParams, InputRequiredResult
+from mcp.types.version import is_version_at_least
 from mcp.server.transport_security import TransportSecuritySettings
 
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from . import __version__, audit, summaries
+from . import __version__, audit, safety, summaries
 from .auth import FrappeTokenVerifier
+from .frappe_client import FrappeAPIError
 from .config import HTTP, get_config, get_transport, store_host
-from .modes import CPA_MODE, CPA_TOOL_NAMES, FULL_MODE, WEB_MODE, WEB_SURFACE, FilteredMCP, get_mode
+from .modes import (CPA_MODE, CPA_TOOL_NAMES, FULL_MODE, WEB_MODE, WEB_SURFACE, CpaModeRefused,
+                    FilteredMCP, get_mode)
 from .tools import (crm, compliance, curated, customers, distributor, generic, hr, marketing, orders,
                     range_board, reports, services, shopfloor)
+
+
+logger = logging.getLogger(__name__)
+
+
+# The one question a confirmation round asks, and the form it is asked with.
+CONFIRM_KEY = "confirm"
+_CONFIRM_SCHEMA = {"type": "object", "required": [CONFIRM_KEY],
+                   "properties": {CONFIRM_KEY: {"type": "boolean", "title": "Confirm"}}}
+
+
+def _can_ask(context) -> bool:
+    """Can this call put a form in front of the user? Only on protocol 2026-07-28 or
+    later, where the question rides the call's result: the remote connector is
+    stateless, so an older session has no channel to ask on mid-call."""
+    if context is None or not is_version_at_least(context.protocol_version or "", "2026-07-28"):
+        return False
+    caps = context.client_capabilities
+    elicitation = caps.elicitation if caps is not None else None
+    # An empty elicitation capability means form mode (the spec's default).
+    return elicitation is not None and (elicitation.form is not None or elicitation.url is None)
+
+
+def _routine(exc: BaseException) -> bool:
+    """A deliberate refusal (this server's guards, or the POS answering 4xx): no
+    traceback in the log. Everything else, POS 5xx included, keeps one."""
+    return (isinstance(exc, (safety.WriteRefused, CpaModeRefused))
+            or (isinstance(exc, FrappeAPIError) and exc.status < 500))
+
+
+def _field(obj, name: str):
+    return obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
+
+
+def _accepted(answer) -> bool:
+    return _field(answer, "action") == "accept" and (_field(answer, "content") or {}).get(CONFIRM_KEY) is True
+
+
+class GunstoreMCP(MCPServer):
+    """MCPServer that tells the caller why a tool failed, and asks the user to
+    confirm consequential writes itself where the client can show a form.
+
+    The SDK reports any exception other than ToolError as a bare "Error executing
+    tool <name>". Every message this server raises is written for the caller to
+    act on — the POS's own refusal, a confirm/reason rule, an audit record that
+    could not be written — so the reason is kept, as the v1 SDK kept it.
+
+    Confirmation (safety.require_confirm): with a client that can ask, a tool that
+    reaches require_confirm ends the round with the question instead of a result;
+    the client shows it to the user and calls again with the answer, and the tool
+    runs from the top with that action confirmed. The round state (the actions
+    confirmed so far) is sealed by the SDK and bound to this tool, these arguments
+    and this user, for 10 minutes."""
+
+    # streamable_http_app() kwargs for the remote connector, set by build().
+    app_kwargs: dict | None = None
+
+    async def call_tool(self, name, arguments, context=None):
+        asking = _can_ask(context)
+        confirmed: list[str] = []
+        if asking and context.request_state:
+            try:
+                state = json.loads(context.request_state)
+            except ValueError:
+                state = None
+            if not (isinstance(state, dict) and state.get("tool") == name
+                    and isinstance(state.get("actions"), list) and state["actions"]):
+                raise ToolError(f"Error executing tool {name}: the confirmation state is not "
+                                "valid. Call the tool again.")
+            confirmed = [str(a) for a in state["actions"]]
+            if not _accepted((context.input_responses or {}).get(CONFIRM_KEY)):
+                raise ToolError(f"Error executing tool {name}: not done — the user did not "
+                                f"confirm '{confirmed[-1]}'.")
+        tokens = (safety.asking_user.set(asking), safety.user_confirmed.set(frozenset(confirmed)))
+        try:
+            return await super().call_tool(name, arguments, context)
+        except UnexpectedToolError as exc:
+            cause = exc.__cause__ or exc
+            if isinstance(cause, safety.ConfirmationNeeded):
+                return self._ask(name, [*confirmed, cause.action])
+            # The type and stack only, never the message: it can name customers,
+            # serials and amounts.
+            stack = "" if _routine(cause) else "\n" + "".join(traceback.format_tb(cause.__traceback__))
+            logger.warning("Tool %r failed: %s%s", name, type(cause).__name__, stack)
+            raise ToolError(f"Error executing tool {name}: {cause}") from cause
+        finally:
+            safety.user_confirmed.reset(tokens[1])
+            safety.asking_user.reset(tokens[0])
+
+    @staticmethod
+    def _ask(name: str, actions: list[str]) -> InputRequiredResult:
+        store = store_host()
+        message = f"Confirm on {store}: {actions[-1]}" if store else f"Confirm: {actions[-1]}"
+        return InputRequiredResult(
+            input_requests={CONFIRM_KEY: ElicitRequest(params=ElicitRequestFormParams(
+                message=message, requested_schema=_CONFIRM_SCHEMA))},
+            request_state=json.dumps({"tool": name, "actions": actions}))
 
 
 def _audited(fn, name: str, surface: str, args: tuple, kwargs: dict, record: dict | None = None):
@@ -57,7 +162,7 @@ class ThreadedMCP:
     """Remote registration wrapper: every sync tool runs in a worker thread,
     inside an audit record.
 
-    The tools block on requests; FastMCP calls a sync tool on the event loop, so
+    The tools block on requests; MCPServer calls a sync tool on the event loop, so
     one slow report would stall every other user of the process. anyio copies the
     request's contextvars into the worker, so get_access_token() still sees this
     request's token there — for the tool's own POS calls and for the audit trail."""
@@ -79,7 +184,7 @@ class ThreadedMCP:
                 return await anyio.to_thread.run_sync(functools.partial(
                     _audited, fn, fn.__name__, self._surface, a, kw))
 
-            # FastMCP builds the schema from the signature and resolves string
+            # MCPServer builds the schema from the signature and resolves string
             # annotations against the function's globals; hand it the resolved
             # signature so the wrapper's (server.py) globals never matter.
             threaded.__signature__ = inspect.signature(fn, eval_str=True)
@@ -115,8 +220,8 @@ def register_tools(mcp, mode: str | None = None) -> None:
     hr.register(target)
 
 
-def _http_settings() -> dict:
-    """FastMCP kwargs for the remote connector.
+def _http_settings() -> tuple[dict, dict]:
+    """The remote connector's (MCPServer kwargs, streamable_http_app kwargs).
 
     The POS host's proxy maps https://pos.<domain>/connector/<mode>/mcp to this
     process's /mcp and forwards /.well-known/oauth-protected-resource/connector/
@@ -132,17 +237,20 @@ def _http_settings() -> dict:
     # gate from that store's own GunBroker switch, because a store that can list a
     # gun must be able to end the listing (an end GunBroker does not confirm).
     public = urlparse(cfg.public_url)
-    return {
+    server_kwargs = {
+        "token_verifier": FrappeTokenVerifier(cfg.backend_url, cfg.backend_host, cfg.timeout,
+                                              surface=SURFACE[get_mode()]),
+        # POS tokens carry no resource audience; FrappeTokenVerifier checks them with the POS.
+        "auth": AuthSettings(issuer_url=cfg.base_url, resource_server_url=cfg.public_url,
+                             validate_token_resource=False),
+    }
+    app_kwargs = {
         "host": cfg.host,
-        "port": cfg.port,
         "streamable_http_path": "/mcp",
         # Stateless: every request runs the server in ITS OWN context, so tools see
         # that request's token (a refreshed one included), nothing is kept between
         # requests, and a session id is not a credential anybody could replay.
         "stateless_http": True,
-        "token_verifier": FrappeTokenVerifier(cfg.backend_url, cfg.backend_host, cfg.timeout,
-                                              surface=SURFACE[get_mode()]),
-        "auth": AuthSettings(issuer_url=cfg.base_url, resource_server_url=cfg.public_url),
         # Bound to loopback, the SDK would otherwise allow only localhost Host
         # headers and refuse every request the proxy forwards.
         "transport_security": TransportSecuritySettings(
@@ -154,6 +262,7 @@ def _http_settings() -> dict:
                              "https://chatgpt.com", "https://chat.openai.com"],
         ),
     }
+    return server_kwargs, app_kwargs
 
 
 def _instructions(mode: str) -> str | None:
@@ -192,18 +301,17 @@ SURFACE = {FULL_MODE: FULL_MODE, CPA_MODE: CPA_MODE, WEB_MODE: WEB_SURFACE}
 SERVER_NAMES = {FULL_MODE: "gunstore-pos", CPA_MODE: "gunstore-pos-cpa", WEB_MODE: "gunstore-web"}
 
 
-def build() -> FastMCP:
+def build() -> GunstoreMCP:
     mode = get_mode()
     remote = get_transport() == HTTP
     if mode == WEB_MODE and not remote:
         # It signs users in through the POS and audits there; a local server has neither.
         raise RuntimeError("GUNSTORE_MCP_MODE=web runs only as the remote connector "
                            "(GUNSTORE_MCP_TRANSPORT=http).")
-    kwargs = _http_settings() if remote else {}
-    mcp = FastMCP(SERVER_NAMES[mode], instructions=_instructions(mode), **kwargs)
-    # FastMCP takes no version; without this serverInfo reports the mcp SDK's
-    # version, so clients can't tell which build of ours they're talking to.
-    mcp._mcp_server.version = __version__
+    server_kwargs, app_kwargs = _http_settings() if remote else ({}, None)
+    mcp = GunstoreMCP(SERVER_NAMES[mode], instructions=_instructions(mode), version=__version__,
+                      **server_kwargs)
+    mcp.app_kwargs = app_kwargs
     if mode == WEB_MODE:
         from . import web
         web.register(mcp)
@@ -213,7 +321,7 @@ def build() -> FastMCP:
     return mcp
 
 
-def http_app(server: FastMCP):
+def http_app(server: GunstoreMCP):
     """The remote ASGI app, with the protected-resource metadata served by us.
 
     The SDK's own metadata writes the issuer through pydantic, which appends a
@@ -221,7 +329,9 @@ def http_app(server: FastMCP):
     RFC 8414 §3.3 wants them identical and a strict client stops there. Our route
     is inserted first, so it answers instead."""
     cfg = get_config()
-    app = server.streamable_http_app()
+    if not server.app_kwargs:
+        raise RuntimeError("http_app needs a server built for the http transport.")
+    app = server.streamable_http_app(**server.app_kwargs)
     path = "/.well-known/oauth-protected-resource" + urlparse(cfg.public_url).path
     # scopes_supported: the one scope a dynamically registered POS client holds
     # ("all"); clients (ChatGPT included) request what is advertised here, and

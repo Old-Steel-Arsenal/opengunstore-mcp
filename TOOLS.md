@@ -10,9 +10,12 @@ the authority on exact signatures.
 1. **Writes are real.** The server acts on whatever POS site `FRAPPE_BASE_URL` points at.
    Listing a gun makes it purchasable, and a disposition writes to the firearms
    acquisition and disposition book. Try new workflows against a dev site first.
-2. **The `confirm` mechanism.** An operation with consequences is refused on the first call
-   and succeeds only when the call is repeated with `confirm=true`. An assistant should
-   restate what it is about to do and get the user's agreement before repeating the call.
+2. **The `confirm` mechanism.** An operation with consequences needs the user's yes. A
+   client that can show the user a form (MCP elicitation, protocol 2026-07-28 or later)
+   gets one from the server ("Confirm on pos.example.com: dispose_order …"); the call goes
+   on only if the user ticks Confirm, and `confirm=true` does not skip it. With any other
+   client the call is refused until it is repeated with `confirm=true`, and the assistant
+   should restate what it is about to do and get the user's agreement before repeating it.
 3. **Credentials never travel through this MCP.** Password and API-key fields are stripped
    on write and are never returned on read. Change secrets in the POS Desk (My Settings,
    or the relevant Settings page).
@@ -609,4 +612,4 @@ the arguments that schema lists (paging is usually `page` / `per_page`).
 
 ---
 
-*Total tools: 199 (12 generic + 70 dedicated + 16 distributor + 7 report tools + 7 Range tools + 12 counter-order tools + 5 customer tools + 5 gunsmith/membership tools + 8 CRM tools + 5 marketing tools + 15 compliance and store-admin tools + 7 HR tools + 30 shop-floor). 184 register by default: the 4 distributor queue actions need `GUNSTORE_MCP_DISTRIBUTOR_ACTIONS=1`, the 4 GunBroker write actions need `GUNSTORE_MCP_GUNBROKER_ACTIONS=1` and the 7 Range tools need `GUNSTORE_MCP_RANGE=1`. `GUNSTORE_MCP_MODE=cpa` registers exactly 31 of them. Matches version v0.17.0; the README and the source in `gunstore_mcp/tools/` are authoritative for behaviour.*
+*Total tools: 199 (12 generic + 70 dedicated + 16 distributor + 7 report tools + 7 Range tools + 12 counter-order tools + 5 customer tools + 5 gunsmith/membership tools + 8 CRM tools + 5 marketing tools + 15 compliance and store-admin tools + 7 HR tools + 30 shop-floor). 184 register by default: the 4 distributor queue actions need `GUNSTORE_MCP_DISTRIBUTOR_ACTIONS=1`, the 4 GunBroker write actions need `GUNSTORE_MCP_GUNBROKER_ACTIONS=1` and the 7 Range tools need `GUNSTORE_MCP_RANGE=1`. `GUNSTORE_MCP_MODE=cpa` registers exactly 31 of them. Matches version v0.18.0; the README and the source in `gunstore_mcp/tools/` are authoritative for behaviour.*

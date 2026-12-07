@@ -2,11 +2,12 @@
 where it can, and falls back to confirm=true where it cannot."""
 import asyncio
 import unittest
+from unittest.mock import patch
 
 from mcp import Client
 from mcp.types import ElicitResult
 
-from gunstore_mcp import safety, server
+from gunstore_mcp import audit, safety, server
 
 
 def _server(calls: list):
@@ -79,6 +80,30 @@ class ElicitedConfirm(unittest.TestCase):
         self.assertEqual(_call(_server(calls), "two_steps", {"x": "a"}, callback=cb), (False, "done"))
         self.assertEqual(calls, ["a"])
         self.assertEqual([m.split(": ", 1)[-1] for m in asked], ["first a", "second a"])
+
+
+class RemotePath(unittest.TestCase):
+    def test_threaded_and_audited_tools_ask_too(self):
+        """The remote surface runs each tool in a worker thread inside an audit record:
+        the question still reaches the client, and the write runs once, after it."""
+        calls, records = [], []
+        srv = server.GunstoreMCP("t")
+
+        def write(x: str, confirm: bool = False) -> str:
+            safety.require_confirm(f"write {x}", confirm)
+            calls.append(x)
+            return "done"
+
+        server.ThreadedMCP(srv).tool()(write)
+        cb, asked = _answer()
+        with patch.object(audit, "start", lambda tool, surface, args: records.append(("start", tool)) or "L"), \
+                patch.object(audit, "finish", lambda log, tool, surface, error=None:
+                             records.append(("finish", error))):
+            self.assertEqual(_call(srv, "write", {"x": "a"}, callback=cb), (False, "done"))
+        self.assertEqual(calls, ["a"])
+        self.assertEqual(len(asked), 1)
+        self.assertEqual(records, [("start", "write"), ("finish", "ConfirmationNeeded: write a"),
+                                   ("start", "write"), ("finish", None)])
 
 
 class SealedRoundState(unittest.TestCase):

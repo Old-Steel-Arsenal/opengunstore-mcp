@@ -38,11 +38,11 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from . import __version__, audit, safety, summaries
-from .audit import AuditUnavailable
 from .auth import FrappeTokenVerifier
-from .frappe_client import FrappeAPIError, RemoteAuthMissing
+from .frappe_client import FrappeAPIError
 from .config import HTTP, get_config, get_transport, store_host
-from .modes import CpaModeRefused, CPA_MODE, CPA_TOOL_NAMES, FULL_MODE, WEB_MODE, WEB_SURFACE, FilteredMCP, get_mode
+from .modes import (CPA_MODE, CPA_TOOL_NAMES, FULL_MODE, WEB_MODE, WEB_SURFACE, CpaModeRefused,
+                    FilteredMCP, get_mode)
 from .tools import (crm, compliance, curated, customers, distributor, generic, hr, marketing, orders,
                     range_board, reports, services, shopfloor)
 
@@ -68,10 +68,11 @@ def _can_ask(context) -> bool:
     return elicitation is not None and (elicitation.form is not None or elicitation.url is None)
 
 
-# Refusals the caller is meant to read and act on: logged without a traceback (their
-# text can name customers, serials and amounts, and they are routine).
-_EXPECTED = (ValueError, safety.WriteRefused, FrappeAPIError, AuditUnavailable, CpaModeRefused,
-             RemoteAuthMissing)
+def _routine(exc: BaseException) -> bool:
+    """A deliberate refusal (this server's guards, or the POS answering 4xx): no
+    traceback in the log. Everything else, POS 5xx included, keeps one."""
+    return (isinstance(exc, (safety.WriteRefused, CpaModeRefused))
+            or (isinstance(exc, FrappeAPIError) and exc.status < 500))
 
 
 def _field(obj, name: str):
@@ -99,7 +100,7 @@ class GunstoreMCP(MCPServer):
     and this user, for 10 minutes."""
 
     # streamable_http_app() kwargs for the remote connector, set by build().
-    app_kwargs: dict = {}
+    app_kwargs: dict | None = None
 
     async def call_tool(self, name, arguments, context=None):
         asking = _can_ask(context)
@@ -124,10 +125,9 @@ class GunstoreMCP(MCPServer):
             cause = exc.__cause__ or exc
             if isinstance(cause, safety.ConfirmationNeeded):
                 return self._ask(name, [*confirmed, cause.action])
-            if isinstance(cause, _EXPECTED):
-                logger.info("Tool %r refused: %s", name, type(cause).__name__)
-            else:
-                logger.warning("Tool %r failed: %r", name, cause, exc_info=cause)
+            # The type only: refusal text can name customers, serials and amounts.
+            logger.warning("Tool %r failed: %s", name, type(cause).__name__,
+                           exc_info=None if _routine(cause) else cause)
             raise ToolError(f"Error executing tool {name}: {cause}") from cause
         finally:
             safety.user_confirmed.reset(tokens[1])
@@ -306,7 +306,7 @@ def build() -> GunstoreMCP:
         # It signs users in through the POS and audits there; a local server has neither.
         raise RuntimeError("GUNSTORE_MCP_MODE=web runs only as the remote connector "
                            "(GUNSTORE_MCP_TRANSPORT=http).")
-    server_kwargs, app_kwargs = _http_settings() if remote else ({}, {})
+    server_kwargs, app_kwargs = _http_settings() if remote else ({}, None)
     mcp = GunstoreMCP(SERVER_NAMES[mode], instructions=_instructions(mode), version=__version__,
                       **server_kwargs)
     mcp.app_kwargs = app_kwargs
@@ -327,6 +327,8 @@ def http_app(server: GunstoreMCP):
     RFC 8414 §3.3 wants them identical and a strict client stops there. Our route
     is inserted first, so it answers instead."""
     cfg = get_config()
+    if not server.app_kwargs:
+        raise RuntimeError("http_app needs a server built for the http transport.")
     app = server.streamable_http_app(**server.app_kwargs)
     path = "/.well-known/oauth-protected-resource" + urlparse(cfg.public_url).path
     # scopes_supported: the one scope a dynamically registered POS client holds

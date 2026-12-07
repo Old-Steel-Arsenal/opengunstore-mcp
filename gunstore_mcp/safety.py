@@ -2,7 +2,8 @@
 
 Concerns kept in one place so generic and curated tools can't diverge:
   - strip_passwords: credentials never transit the MCP / the conversation.
-  - require_confirm: destructive/consequential ops need an explicit confirm=true.
+  - require_confirm: destructive/consequential ops need the user's yes: a form the
+    client shows the user where it can (see `asking_user`), else confirm=true.
   - check_write_allowed: structural/permission doctypes are read-only here.
   - check_fields_writable: some fields are not writable through the MCP at all.
   - check_method_call_writable: the same rule, for the run_method escape hatch.
@@ -10,6 +11,7 @@ Concerns kept in one place so generic and curated tools can't diverge:
 """
 from __future__ import annotations
 
+import contextvars
 import re
 import time
 
@@ -240,7 +242,29 @@ def check_method_call_writable(method: str, kwargs: dict | None) -> None:
             _refuse(doctype, hit)
 
 
+# Set per tools/call by server.GunstoreMCP. `asking_user`: this call's client can show
+# the user a form (MCP elicitation, protocol >= 2026-07-28), so confirm=true — which the
+# model fills in itself — no longer counts. `user_confirmed`: the actions the user
+# accepted in that form on an earlier round of this same call (same tool, arguments
+# and user; the SDK seals and checks the round state).
+asking_user: contextvars.ContextVar[bool] = contextvars.ContextVar("asking_user", default=False)
+user_confirmed: contextvars.ContextVar[frozenset[str]] = contextvars.ContextVar(
+    "user_confirmed", default=frozenset())
+
+
+class ConfirmationNeeded(Exception):
+    """The user has to confirm `action` before the call goes on (asking_user only)."""
+
+    def __init__(self, action: str) -> None:
+        super().__init__(action)
+        self.action = action
+
+
 def require_confirm(action: str, confirm: bool) -> None:
+    if asking_user.get():
+        if action not in user_confirmed.get():
+            raise ConfirmationNeeded(action)
+        return
     if not confirm:
         store = store_host()
         raise WriteRefused(

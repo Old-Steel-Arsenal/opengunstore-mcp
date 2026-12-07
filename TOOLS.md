@@ -10,9 +10,12 @@ the authority on exact signatures.
 1. **Writes are real.** The server acts on whatever POS site `FRAPPE_BASE_URL` points at.
    Listing a gun makes it purchasable, and a disposition writes to the firearms
    acquisition and disposition book. Try new workflows against a dev site first.
-2. **The `confirm` mechanism.** An operation with consequences is refused on the first call
-   and succeeds only when the call is repeated with `confirm=true`. An assistant should
-   restate what it is about to do and get the user's agreement before repeating the call.
+2. **The `confirm` mechanism.** An operation with consequences needs the user's yes. A
+   client that can show the user a form (MCP elicitation, protocol 2026-07-28 or later)
+   gets one from the server ("Confirm on pos.example.com: dispose_order …"); the call goes
+   on only if the user ticks Confirm, and `confirm=true` does not skip it. With any other
+   client the call is refused until it is repeated with `confirm=true`, and the assistant
+   should restate what it is about to do and get the user's agreement before repeating it.
 3. **Credentials never travel through this MCP.** Password and API-key fields are stripped
    on write and are never returned on read. Change secrets in the POS Desk (My Settings,
    or the relevant Settings page).

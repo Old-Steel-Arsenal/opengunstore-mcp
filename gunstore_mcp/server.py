@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import functools
 import inspect
+import json
 import logging
 from urllib.parse import urlparse
 
@@ -29,12 +30,14 @@ import anyio
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
+from mcp.types import ElicitRequest, ElicitRequestFormParams, InputRequiredResult
+from mcp.types.version import is_version_at_least
 from mcp.server.transport_security import TransportSecuritySettings
 
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from . import __version__, audit, summaries
+from . import __version__, audit, safety, summaries
 from .auth import FrappeTokenVerifier
 from .config import HTTP, get_config, get_transport, store_host
 from .modes import CPA_MODE, CPA_TOOL_NAMES, FULL_MODE, WEB_MODE, WEB_SURFACE, FilteredMCP, get_mode
@@ -45,21 +48,85 @@ from .tools import (crm, compliance, curated, customers, distributor, generic, h
 logger = logging.getLogger(__name__)
 
 
+# The one question a confirmation round asks, and the form it is asked with.
+CONFIRM_KEY = "confirm"
+_CONFIRM_SCHEMA = {"type": "object", "required": [CONFIRM_KEY],
+                   "properties": {CONFIRM_KEY: {"type": "boolean", "title": "Confirm"}}}
+
+
+def _can_ask(context) -> bool:
+    """Can this call put a form in front of the user? Only on protocol 2026-07-28 or
+    later, where the question rides the call's result: the remote connector is
+    stateless, so an older session has no channel to ask on mid-call."""
+    if context is None or not is_version_at_least(context.protocol_version or "", "2026-07-28"):
+        return False
+    caps = context.client_capabilities
+    elicitation = caps.elicitation if caps is not None else None
+    # An empty elicitation capability means form mode (the spec's default).
+    return elicitation is not None and (elicitation.form is not None or elicitation.url is None)
+
+
+def _field(obj, name: str):
+    return obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
+
+
+def _accepted(answer) -> bool:
+    return _field(answer, "action") == "accept" and (_field(answer, "content") or {}).get(CONFIRM_KEY) is True
+
+
 class GunstoreMCP(MCPServer):
-    """MCPServer that tells the caller why a tool failed.
+    """MCPServer that tells the caller why a tool failed, and asks the user to
+    confirm consequential writes itself where the client can show a form.
 
     The SDK reports any exception other than ToolError as a bare "Error executing
     tool <name>". Every message this server raises is written for the caller to
     act on — the POS's own refusal, a confirm/reason rule, an audit record that
-    could not be written — so the reason is kept, as the v1 SDK kept it."""
+    could not be written — so the reason is kept, as the v1 SDK kept it.
+
+    Confirmation (safety.require_confirm): with a client that can ask, a tool that
+    reaches require_confirm ends the round with the question instead of a result;
+    the client shows it to the user and calls again with the answer, and the tool
+    runs from the top with that action confirmed. The round state (the actions
+    confirmed so far) is sealed by the SDK and bound to this tool, these arguments
+    and this user, for 10 minutes."""
 
     async def call_tool(self, name, arguments, context=None):
+        asking = _can_ask(context)
+        confirmed: list[str] = []
+        if asking and context.request_state:
+            try:
+                state = json.loads(context.request_state)
+            except ValueError:
+                state = None
+            if not (isinstance(state, dict) and state.get("tool") == name
+                    and isinstance(state.get("actions"), list) and state["actions"]):
+                raise ToolError(f"Error executing tool {name}: the confirmation state is not "
+                                "valid. Call the tool again.")
+            confirmed = [str(a) for a in state["actions"]]
+            if not _accepted((context.input_responses or {}).get(CONFIRM_KEY)):
+                raise ToolError(f"Error executing tool {name}: not done — the user did not "
+                                f"confirm '{confirmed[-1]}'.")
+        tokens = (safety.asking_user.set(asking), safety.user_confirmed.set(frozenset(confirmed)))
         try:
             return await super().call_tool(name, arguments, context)
         except UnexpectedToolError as exc:
             cause = exc.__cause__ or exc
+            if isinstance(cause, safety.ConfirmationNeeded):
+                return self._ask(name, [*confirmed, cause.action])
             logger.warning("Tool %r failed: %r", name, cause, exc_info=cause)
             raise ToolError(f"Error executing tool {name}: {cause}") from cause
+        finally:
+            safety.user_confirmed.reset(tokens[1])
+            safety.asking_user.reset(tokens[0])
+
+    @staticmethod
+    def _ask(name: str, actions: list[str]) -> InputRequiredResult:
+        store = store_host()
+        message = f"Confirm on {store}: {actions[-1]}" if store else f"Confirm: {actions[-1]}"
+        return InputRequiredResult(
+            input_requests={CONFIRM_KEY: ElicitRequest(params=ElicitRequestFormParams(
+                message=message, requested_schema=_CONFIRM_SCHEMA))},
+            request_state=json.dumps({"tool": name, "actions": actions}))
 
 
 def _audited(fn, name: str, surface: str, args: tuple, kwargs: dict, record: dict | None = None):

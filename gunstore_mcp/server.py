@@ -23,6 +23,7 @@ import functools
 import inspect
 import json
 import logging
+import traceback
 from urllib.parse import urlparse
 
 import anyio
@@ -125,9 +126,10 @@ class GunstoreMCP(MCPServer):
             cause = exc.__cause__ or exc
             if isinstance(cause, safety.ConfirmationNeeded):
                 return self._ask(name, [*confirmed, cause.action])
-            # The type only: refusal text can name customers, serials and amounts.
-            logger.warning("Tool %r failed: %s", name, type(cause).__name__,
-                           exc_info=None if _routine(cause) else cause)
+            # The type and stack only, never the message: it can name customers,
+            # serials and amounts.
+            stack = "" if _routine(cause) else "\n" + "".join(traceback.format_tb(cause.__traceback__))
+            logger.warning("Tool %r failed: %s%s", name, type(cause).__name__, stack)
             raise ToolError(f"Error executing tool {name}: {cause}") from cause
         finally:
             safety.user_confirmed.reset(tokens[1])

@@ -38,7 +38,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from . import __version__, audit, safety, summaries
+from . import __version__, audit, safety, skills, summaries
 from .auth import FrappeTokenVerifier
 from .frappe_client import FrappeAPIError
 from .config import HTTP, get_config, get_transport, store_host
@@ -309,8 +309,10 @@ def build() -> GunstoreMCP:
         raise RuntimeError("GUNSTORE_MCP_MODE=web runs only as the remote connector "
                            "(GUNSTORE_MCP_TRANSPORT=http).")
     server_kwargs, app_kwargs = _http_settings() if remote else ({}, None)
+    # The workflow skills walk through the full surface's writes: not offered on cpa or web.
+    extensions = [skills.SkillsExtension()] if mode == FULL_MODE else []
     mcp = GunstoreMCP(SERVER_NAMES[mode], instructions=_instructions(mode), version=__version__,
-                      **server_kwargs)
+                      extensions=extensions, **server_kwargs)
     mcp.app_kwargs = app_kwargs
     if mode == WEB_MODE:
         from . import web

@@ -1,3 +1,3 @@
 """OpenGunstore admin MCP — a Frappe REST wrapper for fast production ops."""
 
-__version__ = "0.18.0"
+__version__ = "0.19.0"

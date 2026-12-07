@@ -21,12 +21,14 @@ from __future__ import annotations
 
 import functools
 import inspect
+import logging
 from urllib.parse import urlparse
 
 import anyio
 
 from mcp.server.auth.settings import AuthSettings
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from mcp.server.transport_security import TransportSecuritySettings
 
 from starlette.responses import JSONResponse
@@ -38,6 +40,26 @@ from .config import HTTP, get_config, get_transport, store_host
 from .modes import CPA_MODE, CPA_TOOL_NAMES, FULL_MODE, WEB_MODE, WEB_SURFACE, FilteredMCP, get_mode
 from .tools import (crm, compliance, curated, customers, distributor, generic, hr, marketing, orders,
                     range_board, reports, services, shopfloor)
+
+
+logger = logging.getLogger(__name__)
+
+
+class GunstoreMCP(MCPServer):
+    """MCPServer that tells the caller why a tool failed.
+
+    The SDK reports any exception other than ToolError as a bare "Error executing
+    tool <name>". Every message this server raises is written for the caller to
+    act on — the POS's own refusal, a confirm/reason rule, an audit record that
+    could not be written — so the reason is kept, as the v1 SDK kept it."""
+
+    async def call_tool(self, name, arguments, context=None):
+        try:
+            return await super().call_tool(name, arguments, context)
+        except UnexpectedToolError as exc:
+            cause = exc.__cause__ or exc
+            logger.warning("Tool %r failed: %r", name, cause, exc_info=cause)
+            raise ToolError(f"Error executing tool {name}: {cause}") from cause
 
 
 def _audited(fn, name: str, surface: str, args: tuple, kwargs: dict, record: dict | None = None):
@@ -57,7 +79,7 @@ class ThreadedMCP:
     """Remote registration wrapper: every sync tool runs in a worker thread,
     inside an audit record.
 
-    The tools block on requests; FastMCP calls a sync tool on the event loop, so
+    The tools block on requests; MCPServer calls a sync tool on the event loop, so
     one slow report would stall every other user of the process. anyio copies the
     request's contextvars into the worker, so get_access_token() still sees this
     request's token there — for the tool's own POS calls and for the audit trail."""
@@ -79,7 +101,7 @@ class ThreadedMCP:
                 return await anyio.to_thread.run_sync(functools.partial(
                     _audited, fn, fn.__name__, self._surface, a, kw))
 
-            # FastMCP builds the schema from the signature and resolves string
+            # MCPServer builds the schema from the signature and resolves string
             # annotations against the function's globals; hand it the resolved
             # signature so the wrapper's (server.py) globals never matter.
             threaded.__signature__ = inspect.signature(fn, eval_str=True)
@@ -115,8 +137,8 @@ def register_tools(mcp, mode: str | None = None) -> None:
     hr.register(target)
 
 
-def _http_settings() -> dict:
-    """FastMCP kwargs for the remote connector.
+def _http_settings() -> tuple[dict, dict]:
+    """The remote connector's (MCPServer kwargs, streamable_http_app kwargs).
 
     The POS host's proxy maps https://pos.<domain>/connector/<mode>/mcp to this
     process's /mcp and forwards /.well-known/oauth-protected-resource/connector/
@@ -132,17 +154,20 @@ def _http_settings() -> dict:
     # gate from that store's own GunBroker switch, because a store that can list a
     # gun must be able to end the listing (an end GunBroker does not confirm).
     public = urlparse(cfg.public_url)
-    return {
+    server_kwargs = {
+        "token_verifier": FrappeTokenVerifier(cfg.backend_url, cfg.backend_host, cfg.timeout,
+                                              surface=SURFACE[get_mode()]),
+        # POS tokens carry no resource audience; FrappeTokenVerifier checks them with the POS.
+        "auth": AuthSettings(issuer_url=cfg.base_url, resource_server_url=cfg.public_url,
+                             validate_token_resource=False),
+    }
+    app_kwargs = {
         "host": cfg.host,
-        "port": cfg.port,
         "streamable_http_path": "/mcp",
         # Stateless: every request runs the server in ITS OWN context, so tools see
         # that request's token (a refreshed one included), nothing is kept between
         # requests, and a session id is not a credential anybody could replay.
         "stateless_http": True,
-        "token_verifier": FrappeTokenVerifier(cfg.backend_url, cfg.backend_host, cfg.timeout,
-                                              surface=SURFACE[get_mode()]),
-        "auth": AuthSettings(issuer_url=cfg.base_url, resource_server_url=cfg.public_url),
         # Bound to loopback, the SDK would otherwise allow only localhost Host
         # headers and refuse every request the proxy forwards.
         "transport_security": TransportSecuritySettings(
@@ -154,6 +179,7 @@ def _http_settings() -> dict:
                              "https://chatgpt.com", "https://chat.openai.com"],
         ),
     }
+    return server_kwargs, app_kwargs
 
 
 def _instructions(mode: str) -> str | None:
@@ -192,18 +218,16 @@ SURFACE = {FULL_MODE: FULL_MODE, CPA_MODE: CPA_MODE, WEB_MODE: WEB_SURFACE}
 SERVER_NAMES = {FULL_MODE: "gunstore-pos", CPA_MODE: "gunstore-pos-cpa", WEB_MODE: "gunstore-web"}
 
 
-def build() -> FastMCP:
+def build() -> GunstoreMCP:
     mode = get_mode()
     remote = get_transport() == HTTP
     if mode == WEB_MODE and not remote:
         # It signs users in through the POS and audits there; a local server has neither.
         raise RuntimeError("GUNSTORE_MCP_MODE=web runs only as the remote connector "
                            "(GUNSTORE_MCP_TRANSPORT=http).")
-    kwargs = _http_settings() if remote else {}
-    mcp = FastMCP(SERVER_NAMES[mode], instructions=_instructions(mode), **kwargs)
-    # FastMCP takes no version; without this serverInfo reports the mcp SDK's
-    # version, so clients can't tell which build of ours they're talking to.
-    mcp._mcp_server.version = __version__
+    kwargs = _http_settings()[0] if remote else {}
+    mcp = GunstoreMCP(SERVER_NAMES[mode], instructions=_instructions(mode), version=__version__,
+                    **kwargs)
     if mode == WEB_MODE:
         from . import web
         web.register(mcp)
@@ -213,7 +237,7 @@ def build() -> FastMCP:
     return mcp
 
 
-def http_app(server: FastMCP):
+def http_app(server: GunstoreMCP):
     """The remote ASGI app, with the protected-resource metadata served by us.
 
     The SDK's own metadata writes the issuer through pydantic, which appends a
@@ -221,7 +245,7 @@ def http_app(server: FastMCP):
     RFC 8414 §3.3 wants them identical and a strict client stops there. Our route
     is inserted first, so it answers instead."""
     cfg = get_config()
-    app = server.streamable_http_app()
+    app = server.streamable_http_app(**_http_settings()[1])
     path = "/.well-known/oauth-protected-resource" + urlparse(cfg.public_url).path
     # scopes_supported: the one scope a dynamically registered POS client holds
     # ("all"); clients (ChatGPT included) request what is advertised here, and

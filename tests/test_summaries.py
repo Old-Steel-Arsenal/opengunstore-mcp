@@ -9,7 +9,7 @@ from gunstore_mcp import server, summaries
 
 
 def _tools(mode: str) -> dict:
-    mcp = server.FastMCP("t")
+    mcp = server.MCPServer("t")
     server.register_tools(mcp, mode=mode)
     return {t.name: t for t in asyncio.run(mcp.list_tools())}
 
@@ -48,7 +48,7 @@ class Summaries(unittest.TestCase):
     def test_the_built_server_lists_compact_schemas_and_still_validates(self):
         mcp = server.build()
         tools = {t.name: t for t in asyncio.run(mcp.list_tools())}
-        schema = tools["create_order"].inputSchema
+        schema = tools["create_order"].input_schema
         self.assertNotIn("title", schema)
         self.assertEqual(schema["properties"]["title"], {"anyOf": [{"type": "string"}, {"type": "null"}],
                                                          "default": None})  # an argument named title stays

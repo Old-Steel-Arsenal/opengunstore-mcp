@@ -41,10 +41,10 @@ from urllib.parse import quote, urlparse
 import anyio
 import jsonschema
 import requests
-from mcp.server.fastmcp.exceptions import ToolError
-from mcp.server.fastmcp.tools import Tool
-from mcp.server.fastmcp.utilities.func_metadata import func_metadata
-from mcp.types import TextContent, ToolAnnotations
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.mcpserver.tools import Tool
+from mcp.server.mcpserver.utilities.func_metadata import func_metadata
+from mcp.types import CallToolResult, TextContent, ToolAnnotations
 
 from .config import _load_env, secure_url
 from .modes import WEB_SURFACE
@@ -447,7 +447,7 @@ class SiteTool(Tool):
             text = await anyio.to_thread.run_sync(call)
         except Exception as e:
             raise ToolError(f"Error executing tool {self.name}: {e}") from None
-        return [TextContent(type="text", text=text)] if convert_result else text
+        return CallToolResult(content=[TextContent(type="text", text=text)]) if convert_result else text
 
 
 def make_tool(site: Site, ability: str, meta: dict, kind: str = READ) -> SiteTool | None:

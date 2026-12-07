@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 from urllib.parse import parse_qsl, unquote, urlparse
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 from gunstore_mcp import audit, config, web
 
@@ -260,7 +260,7 @@ class ReadOnlyGate(_Fresh, unittest.TestCase):
 		self.addCleanup(self.wp.server.close)
 
 	def _names(self, plain, restricted):
-		mcp = FastMCP("t")
+		mcp = MCPServer("t")
 		with _env(None, self.wp.server.url, plain=plain, restricted=restricted), \
 				self.assertLogs("gunstore_mcp.web", "WARNING") as logs:
 			web.register(mcp)
@@ -281,15 +281,15 @@ class ReadOnlyGate(_Fresh, unittest.TestCase):
 		schema = {"type": "object", "properties": {"id": {"type": "integer", "required": True},
 			"email": {"type": "string"}}}
 		self.wp.abilities[PRODUCTS] = _ability(PRODUCTS, schema=schema)
-		mcp = FastMCP("t")
+		mcp = MCPServer("t")
 		with _env(None, self.wp.server.url, plain=[ORDERS], restricted=[PRODUCTS]):
 			web.register(mcp)
 		tools = {t.name: t for t in mcp._tool_manager.list_tools()}
 		products = tools["woocommerce_products_query"]
 		self.assertEqual(products.parameters, {"type": "object", "properties": {
 			"id": {"type": "integer"}, "email": {"type": "string"}}, "required": ["id"]})
-		self.assertTrue(products.annotations.readOnlyHint)
-		self.assertFalse(products.annotations.destructiveHint)
+		self.assertTrue(products.annotations.read_only_hint)
+		self.assertFalse(products.annotations.destructive_hint)
 		self.assertIn("Website Connector Manager", products.description)
 		self.assertNotIn("Manager", tools["woocommerce_orders_query"].description)
 		self.assertEqual(tools["woocommerce_orders_query"].parameters["properties"]["page"],
@@ -551,7 +551,7 @@ class Startup(_Fresh, unittest.TestCase):
 		wp = FakeWP([_ability(ORDERS), _ability(PRODUCTS)])
 		self.addCleanup(wp.server.close)
 		wp.down = True
-		mcp = FastMCP("t")
+		mcp = MCPServer("t")
 		with _env(None, wp.server.url, plain=[ORDERS, PRODUCTS]), patch.object(web, "RETRY_FIRST", 0.05), \
 				patch.object(web, "RETRY_MAX", 0.05), self.assertLogs("gunstore_mcp.web", "WARNING"):
 			catalog = web.register(mcp)
@@ -568,7 +568,7 @@ class Startup(_Fresh, unittest.TestCase):
 		wp = FakeWP([_ability(ORDERS), _ability(PRODUCTS), _ability("woocommerce/customers-query")])
 		self.addCleanup(wp.server.close)
 		wp.forbidden = {ORDERS}  # listed first
-		mcp = FastMCP("t")
+		mcp = MCPServer("t")
 		with _env(None, wp.server.url, plain=[ORDERS, PRODUCTS, "woocommerce/customers-query"]), \
 				self.assertLogs("gunstore_mcp.web", "WARNING") as logs:
 			catalog = web.Catalog(mcp, web.Site(web.load_config()), web.load_config().abilities)
@@ -587,7 +587,7 @@ class Startup(_Fresh, unittest.TestCase):
 		self.assertEqual(len(mcp._tool_manager.list_tools()), 3)
 
 	def test_a_site_that_does_not_answer_stops_the_pass(self):
-		mcp = FastMCP("t")
+		mcp = MCPServer("t")
 		with _env(None, "http://127.0.0.1:9", plain=[ORDERS, PRODUCTS]), \
 				self.assertLogs("gunstore_mcp.web", "WARNING") as logs:
 			catalog = web.Catalog(mcp, web.Site(web.load_config()), web.load_config().abilities)

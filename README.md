@@ -207,7 +207,7 @@ claude mcp add gunstore-pos-cpa --scope user \
 | `marketing_consent` | `subscribe` records a consent given outside the website, `unsubscribe` stops marketing mail (`confirm`); a suppressed contact is never put back |
 | `marketing_requests` | back-in-stock and model-alert reminders: `list` (read), `close` (`confirm`) |
 | `marketing_template` | email templates: `list` / `get` / `preview` (read), `save` and `test` (`confirm`; a test goes only to the signed-in user's own address) |
-| `marketing_campaign` | campaigns: `list` / `get` / `audience` / `preview` / `stats` (read), `save` / `test` / `pause` / `resume` / `cancel` (`confirm`), `send` / `schedule` (`confirm` plus the `code` from a fresh `preview`; **these email real customers**) |
+| `marketing_campaign` | campaigns: `list` / `get` / `audience` / `preview` / `stats` (read), `save` / `test` / `back_to_draft` / `pause` / `resume` / `cancel` (`confirm`), `send` / `schedule` (`confirm` plus the `code` from a fresh `preview`; **these email real customers**) |
 | `marketing_import` | batch-add contacts; a dry run unless `dry_run=false` and `confirm` |
 | `marketing_overview` | contacts per status, tags, latest campaigns, whether a send would be refused now (read-only) |
 

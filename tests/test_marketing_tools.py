@@ -129,7 +129,7 @@ class CampaignTools(unittest.TestCase):
         self.assertFalse(self.client.call_method.called)
 
     def test_every_campaign_write_needs_confirm(self):
-        for action in ("save", "test", "pause", "resume", "cancel"):
+        for action in ("save", "test", "pause", "resume", "cancel", "back_to_draft"):
             with self.assertRaises(WriteRefused, msg=action):
                 self.t["marketing_campaign"](action, campaign="c1", template="t")
         for action in ("send", "schedule"):
@@ -151,7 +151,7 @@ class CampaignTools(unittest.TestCase):
             "include_tags": ["vip"], "exclude_tags": []})
 
     def test_state_changes_go_to_their_endpoints(self):
-        for action in ("test", "pause", "resume", "cancel"):
+        for action in ("test", "pause", "resume", "cancel", "back_to_draft"):
             self.t["marketing_campaign"](action, campaign="c1", confirm=True)
             self.client.call_method.assert_called_with(CAMP + f"campaign_{action}", {"campaign": "c1"})
 

@@ -117,7 +117,7 @@ _CAMPAIGN_API = "ffl_core.api.marketing_campaigns."
 _CAMPAIGN_GETS = {"get": "campaign_get", "audience": "campaign_audience", "preview": "campaign_preview",
                   "stats": "campaign_stats"}
 _CAMPAIGN_POSTS = {"test": "campaign_test", "pause": "campaign_pause", "resume": "campaign_resume",
-                   "cancel": "campaign_cancel"}
+                   "cancel": "campaign_cancel", "back_to_draft": "campaign_back_to_draft"}
 
 
 def _page(limit: int, start: int, default: int) -> dict:
@@ -143,7 +143,7 @@ def register_campaigns(mcp: Any) -> None:
 
         list: latest change first; search is part of a name or subject; limit (at most 200) and start page.
         get: template (its name) with subject, preheader, body and sample values (Jinja source).
-        save: create (new name: lowercase letters, digits, dashes, up to 60; subject and body required) or
+        save (needs a manager): create (new name: lowercase letters, digits, dashes, up to 60; subject and body required) or
         change template. Omitted parts stay as they are; preheader "" clears it. The POS renders it with
         sample and refuses with the list of what is wrong (untracked links, unsupported HTML or CSS, unknown
         names); links must be href="{{ track(url) }}". A campaign already confirmed keeps its own copy.
@@ -152,7 +152,7 @@ def register_campaigns(mcp: Any) -> None:
         (alone, or replacing parts of template); sample overrides the sample values; contact is the email of a
         marketing contact to render it for. Returns {subject, html, text, problems}: problems lists what
         save would refuse, empty when it would pass.
-        test: queue the saved template (rendered with its sample values) to the signed-in user's own address,
+        test (needs a manager): queue the saved template (rendered with its sample values) to the signed-in user's own address,
         never to a customer; refused if that address is unsubscribed, bounced or complained. Requires
         confirm=true."""
         client = get_client()
@@ -175,7 +175,7 @@ def register_campaigns(mcp: Any) -> None:
 
     @mcp.tool()
     def marketing_campaign(action: Literal["list", "get", "save", "audience", "preview", "test", "send",
-                                           "schedule", "pause", "resume", "cancel", "stats"] = "list",
+                                           "schedule", "back_to_draft", "pause", "resume", "cancel", "stats"] = "list",
                            campaign: str | None = None, template: str | None = None,
                            variables: dict[str, Any] | None = None, all_subscribed: bool | None = None,
                            include_tags: list[str] | None = None, exclude_tags: list[str] | None = None,
@@ -211,6 +211,8 @@ def register_campaigns(mcp: Any) -> None:
         scheduled. Requires confirm=true and a manager.
         schedule: a draft with a future scheduled_at is queued for that time; the audience is read then. Needs
         code. Requires confirm=true and a manager.
+        back_to_draft: take a Scheduled campaign off the schedule so it can be changed; nothing is sent, and
+        sending or scheduling it again needs a new preview and code. Needs a manager. Requires confirm=true.
         pause: stop queueing a Sending campaign (mail already queued still goes out). resume: continue a
         Paused one, emailing the people not yet reached; needs a manager. cancel: NOT RECOVERABLE; a draft,
         scheduled or paused campaign is cancelled (pause a Sending one first: it is refused otherwise); mail already queued still

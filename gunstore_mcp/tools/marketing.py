@@ -213,7 +213,7 @@ def register_campaigns(mcp: Any) -> None:
         code. Requires confirm=true and a manager.
         pause: stop queueing a Sending campaign (mail already queued still goes out). resume: continue a
         Paused one, emailing the people not yet reached; needs a manager. cancel: NOT RECOVERABLE; a draft,
-        scheduled or paused campaign is cancelled, one being sent is paused first; mail already queued still
+        scheduled or paused campaign is cancelled (pause a Sending one first: it is refused otherwise); mail already queued still
         goes out; needs a manager. Each requires confirm=true.
         The POS refuses what the campaign state or its settings do not allow (bounce and complaint feeds not
         connected, mail not set up, wrong status); its reason comes back as written."""

@@ -34,9 +34,10 @@ class MarketingTools(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def test_the_five_tools_and_none_on_the_read_only_surface(self):
+    def test_the_nine_tools_and_none_on_the_read_only_surface(self):
         self.assertEqual(set(self.t), {"marketing_find", "marketing_contact", "marketing_tags", "marketing_consent",
-                                       "marketing_requests"})
+                                       "marketing_requests", "marketing_template", "marketing_campaign",
+                                       "marketing_import", "marketing_overview"})
         self.assertFalse(set(self.t) & set(modes.CPA_TOOL_NAMES))
 
     def test_every_write_needs_confirm(self):
@@ -84,6 +85,108 @@ class MarketingTools(unittest.TestCase):
             with self.assertRaises(ValueError, msg=f"{tool} {kwargs}"):
                 self.t[tool](**kwargs)
         self.assertFalse(self.client.mock_calls)
+
+
+CAMP = "ffl_core.api.marketing_campaigns."
+
+
+class CampaignTools(unittest.TestCase):
+    def setUp(self):
+        mcp = _MCP()
+        marketing.register(mcp)
+        self.t = mcp.tools
+        self.client = MagicMock()
+        patcher = patch.object(marketing, "get_client", return_value=self.client)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_template_reads_and_preview_never_need_confirm(self):
+        self.t["marketing_template"]("list", search="x", limit=9999)
+        self.client.get_method.assert_called_with(CAMP + "template_list", {"search": "x", "limit": 200, "start": 0})
+        self.t["marketing_template"]("get", template="deals")
+        self.client.get_method.assert_called_with(CAMP + "template_get", {"template": "deals"})
+        self.t["marketing_template"]("preview", subject="Hi", body="<p>x</p>", contact="a@example.com")
+        self.client.call_method.assert_called_with(CAMP + "template_preview", {
+            "subject": "Hi", "body": "<p>x</p>", "contact": "a@example.com"})
+
+    def test_template_writes_need_confirm_and_omit_what_was_not_given(self):
+        for kw in ({"action": "save", "template": "t", "subject": "s", "body": "b"},
+                   {"action": "test", "template": "t"}):
+            with self.assertRaises(WriteRefused):
+                self.t["marketing_template"](**kw)
+        self.assertFalse(self.client.mock_calls)
+        self.t["marketing_template"]("save", template="t", preheader="", confirm=True)
+        self.client.call_method.assert_called_with(CAMP + "template_save", {"template": "t", "preheader": ""})
+        self.t["marketing_template"]("test", template="t", confirm=True)
+        self.client.call_method.assert_called_with(CAMP + "template_test", {"template": "t"})
+
+    def test_campaign_reads_are_gets_without_confirm(self):
+        self.t["marketing_campaign"]("list", status="Sent", limit=0)
+        self.client.get_method.assert_called_with(CAMP + "campaign_list", {"status": "Sent", "limit": 20, "start": 0})
+        for action in ("get", "audience", "preview", "stats"):
+            self.t["marketing_campaign"](action, campaign="c1")
+            self.client.get_method.assert_called_with(CAMP + f"campaign_{action}", {"campaign": "c1"})
+        self.assertFalse(self.client.call_method.called)
+
+    def test_every_campaign_write_needs_confirm(self):
+        for action in ("save", "test", "pause", "resume", "cancel"):
+            with self.assertRaises(WriteRefused, msg=action):
+                self.t["marketing_campaign"](action, campaign="c1", template="t")
+        for action in ("send", "schedule"):
+            with self.assertRaises(WriteRefused, msg=action):
+                self.t["marketing_campaign"](action, campaign="c1", code="abc")
+        self.assertFalse(self.client.mock_calls)
+
+    def test_send_and_schedule_forward_the_code_as_the_pos_confirm(self):
+        for action in ("send", "schedule"):
+            self.t["marketing_campaign"](action, campaign="c1", code=" abc123 ", confirm=True)
+            self.client.call_method.assert_called_with(CAMP + f"campaign_{action}",
+                                                       {"campaign": "c1", "confirm": "abc123"})
+
+    def test_save_cleans_tags_and_keeps_empty_lists_as_clears(self):
+        self.t["marketing_campaign"]("save", campaign="c1", template="t", include_tags=[" vip ", ""],
+                                     exclude_tags=[], all_subscribed=False, variables={"a": 1}, confirm=True)
+        self.client.call_method.assert_called_with(CAMP + "campaign_save", {
+            "campaign": "c1", "template": "t", "variables": {"a": 1}, "all_subscribed": False,
+            "include_tags": ["vip"], "exclude_tags": []})
+
+    def test_state_changes_go_to_their_endpoints(self):
+        for action in ("test", "pause", "resume", "cancel"):
+            self.t["marketing_campaign"](action, campaign="c1", confirm=True)
+            self.client.call_method.assert_called_with(CAMP + f"campaign_{action}", {"campaign": "c1"})
+
+    def test_bad_campaign_and_template_arguments_are_refused_before_any_call(self):
+        for tool, kwargs in (("marketing_campaign", {"action": "get"}),
+                             ("marketing_campaign", {"action": "send", "campaign": "c1", "confirm": True}),
+                             ("marketing_campaign", {"action": "schedule", "campaign": "c1", "code": " ",
+                                                     "confirm": True}),
+                             ("marketing_campaign", {"action": "cancel", "campaign": "c1", "code": "x",
+                                                     "confirm": True}),
+                             ("marketing_campaign", {"action": "list", "campaign": "c1"}),
+                             ("marketing_template", {"action": "get"}),
+                             ("marketing_template", {"action": "list", "template": "t"}),
+                             ("marketing_template", {"action": "save", "confirm": True}),
+                             ("marketing_import", {"contacts": [], "dry_run": False, "confirm": True})):
+            with self.assertRaises(ValueError, msg=f"{tool} {kwargs}"):
+                self.t[tool](**kwargs)
+        self.assertFalse(self.client.mock_calls)
+
+    def test_import_is_a_dry_run_unless_asked_and_confirmed(self):
+        rows = [{"email": "a@example.com", "first_name": "A"}, "b@example.com"]
+        self.t["marketing_import"](rows, tags=[" show "], consent_channel="sign-up sheet", source="show")
+        self.client.call_method.assert_called_with(API + "import_contacts", {
+            "contacts": rows, "tags": ["show"], "consent_channel": "sign-up sheet", "source": "show", "dry_run": 1})
+        with self.assertRaises(WriteRefused):
+            self.t["marketing_import"](rows, dry_run=False)
+        self.assertEqual(self.client.call_method.call_count, 1)
+        self.t["marketing_import"](rows, dry_run=False, confirm=True)
+        self.assertEqual(self.client.call_method.call_args.args[1]["dry_run"], 0)
+
+    def test_overview_caps_the_campaign_count(self):
+        self.t["marketing_overview"](campaigns=0)
+        self.client.get_method.assert_called_with(API + "overview", {"campaigns": 1})
+        self.t["marketing_overview"](campaigns=9999)
+        self.client.get_method.assert_called_with(API + "overview", {"campaigns": 200})
 
 
 if __name__ == "__main__":

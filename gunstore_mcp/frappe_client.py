@@ -231,10 +231,14 @@ class FrappeClient:
 
     def get_method(self, method: str, params: dict | None = None, *,
                    timeout: int | None = None) -> Any:
-        """A whitelisted method that only answers GET (``methods=["GET"]``)."""
+        """A whitelisted method that only answers GET (``methods=["GET"]``).
+
+        A list or dict goes as its JSON: Frappe keeps one value per query name, so a list sent as repeated
+        names would arrive as its first item alone."""
         self._cpa_check_method(method)
         return self._request("GET", f"/api/method/{method}",
-                             params={k: v for k, v in (params or {}).items() if v is not None},
+                             params={k: json.dumps(v) if isinstance(v, (list, dict)) else v
+                                     for k, v in (params or {}).items() if v is not None},
                              timeout=timeout)
 
     def submit_document(self, doctype: str, name: str) -> Any:

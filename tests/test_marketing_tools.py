@@ -216,3 +216,26 @@ class CampaignTools(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestListArgumentsOnGet(unittest.TestCase):
+    """The real client, with only the HTTP send replaced: what the POS would find in the query string."""
+
+    def test_a_list_reaches_the_pos_whole(self):
+        import json
+        from urllib.parse import parse_qs, urlsplit
+
+        import requests
+
+        from gunstore_mcp.frappe_client import FrappeClient
+
+        client = FrappeClient.__new__(FrappeClient)
+        client._cpa_check_method = lambda method: None
+        client._request = MagicMock()
+        client.get_method("ffl_core.api.marketing_arrivals.recipients", {"product_ids": [101, 102], "coupon": None})
+        params = client._request.call_args.kwargs["params"]
+        query = parse_qs(urlsplit(requests.Request("GET", "https://pos.example.com/x", params=params).prepare().url).query)
+        # One value under the name, as Frappe reads it, holding every id.
+        self.assertEqual(list(query), ["product_ids"])
+        self.assertEqual(len(query["product_ids"]), 1)
+        self.assertEqual(json.loads(query["product_ids"][0]), [101, 102])

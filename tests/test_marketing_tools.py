@@ -34,10 +34,10 @@ class MarketingTools(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def test_the_nine_tools_and_none_on_the_read_only_surface(self):
+    def test_the_ten_tools_and_none_on_the_read_only_surface(self):
         self.assertEqual(set(self.t), {"marketing_find", "marketing_contact", "marketing_tags", "marketing_consent",
                                        "marketing_requests", "marketing_template", "marketing_campaign",
-                                       "marketing_import", "marketing_overview"})
+                                       "marketing_import", "marketing_overview", "marketing_arrivals"})
         self.assertFalse(set(self.t) & set(modes.CPA_TOOL_NAMES))
 
     def test_every_write_needs_confirm(self):
@@ -187,6 +187,31 @@ class CampaignTools(unittest.TestCase):
         self.client.get_method.assert_called_with(API + "overview", {"campaigns": 1})
         self.t["marketing_overview"](campaigns=9999)
         self.client.get_method.assert_called_with(API + "overview", {"campaigns": 200})
+
+    def test_arrivals_reads_are_gets_and_its_writes_need_confirm(self):
+        arrivals = "ffl_core.api.marketing_arrivals."
+        self.t["marketing_arrivals"]()
+        self.client.get_method.assert_called_with(arrivals + "overview", {})
+        self.t["marketing_arrivals"]("list", coupon="EXAMPLE20")
+        self.client.get_method.assert_called_with(arrivals + "overview", {"coupon": "EXAMPLE20"})
+        self.t["marketing_arrivals"]("recipients", product_ids=[101, 102])
+        self.client.get_method.assert_called_with(arrivals + "recipients", {"product_ids": [101, 102]})
+        for kwargs in ({"action": "create", "product_ids": [101]}, {"action": "clear"}):
+            with self.assertRaises(WriteRefused):
+                self.t["marketing_arrivals"](**kwargs)
+        self.assertFalse(self.client.call_method.called)
+        self.t["marketing_arrivals"]("create", product_ids=[101, 102], coupon="EXAMPLE20", confirm=True)
+        self.client.call_method.assert_called_with(arrivals + "create_campaign",
+                                                   {"product_ids": [101, 102], "coupon": "EXAMPLE20"})
+        self.t["marketing_arrivals"]("clear", confirm=True)
+        self.client.call_method.assert_called_with(arrivals + "clear", {})
+
+    def test_bad_arrivals_arguments_are_refused_before_any_call(self):
+        for kwargs in ({"action": "create", "confirm": True}, {"action": "create", "product_ids": [], "confirm": True},
+                       {"action": "clear", "product_ids": [101], "confirm": True}):
+            with self.assertRaises(ValueError, msg=str(kwargs)):
+                self.t["marketing_arrivals"](**kwargs)
+        self.assertFalse(self.client.mock_calls)
 
 
 if __name__ == "__main__":

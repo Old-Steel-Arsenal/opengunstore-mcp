@@ -2,7 +2,7 @@
 back-in-stock / model-alert reminder requests).
 
 Reads: ``marketing_find``, ``marketing_contact``, ``marketing_overview``, ``marketing_requests`` / ``marketing_template`` /
-``marketing_campaign`` with the read actions. Writes need ``confirm=true``: ``marketing_tags``, ``marketing_consent``,
+``marketing_campaign`` / ``marketing_arrivals`` with the read actions. Writes need ``confirm=true``: ``marketing_tags``, ``marketing_consent``,
 ``marketing_requests`` close, the writing actions of ``marketing_template`` / ``marketing_campaign``, and
 ``marketing_import`` once it is not a dry run. Every call goes through a POS endpoint
 (``ffl_core.api.marketing`` and ``ffl_core.api.marketing_campaigns``) that keeps the marketing rules server-side: consent
@@ -114,6 +114,7 @@ def register(mcp: Any) -> None:
 
 
 _CAMPAIGN_API = "ffl_core.api.marketing_campaigns."
+_ARRIVALS_API = "ffl_core.api.marketing_arrivals."
 _CAMPAIGN_GETS = {"get": "campaign_get", "audience": "campaign_audience", "preview": "campaign_preview",
                   "stats": "campaign_stats"}
 _CAMPAIGN_POSTS = {"test": "campaign_test", "pause": "campaign_pause", "resume": "campaign_resume",
@@ -201,7 +202,7 @@ def register_campaigns(mcp: Any) -> None:
         template required) or change a draft; only a draft can change. Omitted arguments stay as they are, ""
         or [] clears one. The audience is subscribed contacts with any of include_tags, or everyone with
         all_subscribed, minus exclude_tags; not_opened is another campaign key (only those it was sent to who
-        did not open it). scheduled_at is ISO 8601 (no offset = the store's time); leave it empty to send on
+        did not open it; refused when that campaign's opens were not recorded). scheduled_at is ISO 8601 (no offset = the store's time); leave it empty to send on
         confirmation. variables are the values the template uses. Sends nothing. Requires confirm=true.
         preview: the audience, the email as its first recipient gets it, in_flight, cannot_send (why a send
         would be refused now, null if none) and code (null unless a draft). Sends nothing.
@@ -246,6 +247,42 @@ def register_campaigns(mcp: Any) -> None:
             return client.call_method(_CAMPAIGN_API + f"campaign_{action}",
                                       {"campaign": campaign, "confirm": code.strip()})
         return client.call_method(_CAMPAIGN_API + _CAMPAIGN_POSTS[action], {"campaign": campaign})
+
+    @mcp.tool()
+    def marketing_arrivals(action: Literal["list", "recipients", "create", "clear"] = "list",
+                           product_ids: list[int] | None = None, coupon: str | None = None,
+                           confirm: bool = False) -> Any:
+        """New arrivals: the products the website listed that no new-arrivals email has announced yet, and the
+        draft campaign made from them. Nothing here sends email: a draft is previewed and sent with
+        marketing_campaign.
+
+        list: the waiting products as the website shows each right now ({id, state, name, price_label, image,
+        url, listed_at, models, no_coupon}), picked (the ids offered for the next email, at most max),
+        mode (Off, Dry run or Live), answered (false when the website did not answer), coupon / coupon_error
+        when a coupon is named, and cannot_send. Only state "listable" can be announced. Empty while the New
+        arrivals email is Off (Marketing Settings, Automatic emails). Read-only.
+        recipients: who an email of product_ids (omit for the offered picks) would reach now: the new-arrivals
+        list, plus the people watching a model among the products, who get a version with their model first.
+        Read-only.
+        create: make a draft campaign announcing product_ids (1 to 8 listable ids from list), with coupon (a
+        coupon code of the website) when given. Returns {campaign, status, mode}. Then marketing_campaign
+        preview and send: it is sent now, never scheduled, and the send is refused if a product was sold or
+        changed on the website since. In Dry run the draft cannot be sent. Requires confirm=true.
+        clear: take every waiting product off the list so no email announces it (the products stay on the
+        website). Needs a manager. Requires confirm=true."""
+        client = get_client()
+        if action == "list":
+            return client.get_method(_ARRIVALS_API + "overview", _given(coupon=coupon))
+        if action == "recipients":
+            return client.get_method(_ARRIVALS_API + "recipients", _given(product_ids=product_ids))
+        if action == "create" and not product_ids:
+            raise ValueError("create needs product_ids: 1 to 8 ids from marketing_arrivals list.")
+        if action == "clear" and (product_ids or coupon):
+            raise ValueError("clear takes no product_ids or coupon: it clears the whole list.")
+        require_confirm(f"marketing_arrivals {action}", confirm)
+        if action == "clear":
+            return client.call_method(_ARRIVALS_API + "clear", {})
+        return client.call_method(_ARRIVALS_API + "create_campaign", _given(product_ids=product_ids, coupon=coupon))
 
     @mcp.tool()
     def marketing_import(contacts: list[dict[str, Any] | str], tags: list[str] | None = None,

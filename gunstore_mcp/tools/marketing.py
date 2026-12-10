@@ -5,7 +5,7 @@ Reads: ``marketing_find``, ``marketing_contact``, ``marketing_overview``, ``mark
 ``marketing_campaign`` / ``marketing_arrivals`` with the read actions. Writes need ``confirm=true``: ``marketing_tags``, ``marketing_consent``,
 ``marketing_requests`` close, the writing actions of ``marketing_template`` / ``marketing_campaign``, and
 ``marketing_import`` once it is not a dry run. Every call goes through a POS endpoint
-(``ffl_core.api.marketing`` and ``ffl_core.api.marketing_campaigns``) that keeps the marketing rules server-side: consent
+(``ffl_core.api.marketing``, ``ffl_core.api.marketing_campaigns`` and ``ffl_core.api.marketing_arrivals``) that keeps the marketing rules server-side: consent
 only moves forward (an unsubscribed, bounced or complained contact is never put back here), only a
 manager may put a suppressed contact back (not from here), a tag is a slug. Only ``marketing_campaign`` send,
 schedule and resume email customers, and only with a confirmation code from a fresh preview. A store with marketing
@@ -113,6 +113,7 @@ def register(mcp: Any) -> None:
     register_campaigns(mcp)
 
 
+_IMPORT_TIMEOUT = 120   # the POS writes an import row by row in one request: 5000 rows outlast the usual 30 s
 _CAMPAIGN_API = "ffl_core.api.marketing_campaigns."
 _ARRIVALS_API = "ffl_core.api.marketing_arrivals."
 _CAMPAIGN_GETS = {"get": "campaign_get", "audience": "campaign_audience", "preview": "campaign_preview",
@@ -227,8 +228,19 @@ def register_campaigns(mcp: Any) -> None:
             return client.get_method(_CAMPAIGN_API + "campaign_list", {"status": status, **_page(limit, start, 20)})
         if not campaign:
             raise ValueError(f"{action} needs campaign.")
+        if action != "save":
+            stray = sorted(_given(template=template, variables=variables, all_subscribed=all_subscribed,
+                                  include_tags=include_tags, exclude_tags=exclude_tags, not_opened=not_opened,
+                                  scheduled_at=scheduled_at, utm_campaign=utm_campaign))
+            if stray:
+                raise ValueError(f"{action} takes no {', '.join(stray)}: only save changes a campaign. "
+                                 "Save the draft, preview it again, then " + action + ".")
         if action in _CAMPAIGN_GETS:
-            return client.get_method(_CAMPAIGN_API + _CAMPAIGN_GETS[action], {"campaign": campaign})
+            out = client.get_method(_CAMPAIGN_API + _CAMPAIGN_GETS[action], {"campaign": campaign})
+            if action == "preview" and isinstance(out, dict) and "confirm" in out:
+                # The POS names the code `confirm`; here that name is the confirm=true gate.
+                out = {("code" if key == "confirm" else key): value for key, value in out.items()}
+            return out
         if action in ("send", "schedule"):
             if not (code or "").strip():
                 raise ValueError(f"{action} needs code: the confirmation code from marketing_campaign preview. "
@@ -243,7 +255,6 @@ def register_campaigns(mcp: Any) -> None:
                 exclude_tags=None if exclude_tags is None else _tags(exclude_tags),
                 not_opened=not_opened, scheduled_at=scheduled_at, utm_campaign=utm_campaign))
         if action in ("send", "schedule"):
-            # The POS names the code `confirm`; here that name is the confirm=true gate.
             return client.call_method(_CAMPAIGN_API + f"campaign_{action}",
                                       {"campaign": campaign, "confirm": code.strip()})
         return client.call_method(_CAMPAIGN_API + _CAMPAIGN_POSTS[action], {"campaign": campaign})
@@ -274,7 +285,7 @@ def register_campaigns(mcp: Any) -> None:
         if action == "list":
             return client.get_method(_ARRIVALS_API + "overview", _given(coupon=coupon))
         if action == "recipients":
-            return client.get_method(_ARRIVALS_API + "recipients", _given(product_ids=product_ids))
+            return client.get_method(_ARRIVALS_API + "recipients", _given(product_ids=product_ids or None))
         if action == "create" and not product_ids:
             raise ValueError("create needs product_ids: 1 to 8 ids from marketing_arrivals list.")
         if action == "clear" and (product_ids or coupon):
@@ -307,7 +318,7 @@ def register_campaigns(mcp: Any) -> None:
             require_confirm("marketing_import", confirm)
         return get_client().call_method(_API + "import_contacts", _given(
             contacts=contacts, tags=None if tags is None else _tags(tags), consent_channel=consent_channel,
-            source=source, dry_run=1 if dry_run else 0))
+            source=source, dry_run=1 if dry_run else 0), timeout=_IMPORT_TIMEOUT)
 
     @mcp.tool()
     def marketing_overview(campaigns: int = 5) -> Any:

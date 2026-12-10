@@ -321,7 +321,7 @@ for, plus email templates and campaigns. Every call goes through a POS endpoint 
 `marketing_campaign` `send`, `schedule` and `resume` email customers. A store
 with marketing switched off (Marketing Settings › Enabled) refuses every call and says so. A user whose
 only POS role is Marketing User can sign in to the full connector and use these ten; the POS refuses the
-rest for them (sending, scheduling, resuming, cancelling and importing need a Marketing Manager). Full surface only.
+rest for them (saving or testing a template; sending, scheduling, resuming, cancelling a campaign or taking it back to a draft; clearing New arrivals; importing: each needs a Marketing Manager). Full surface only.
 
 | Task | Tool | Confirm | Notes |
 |---|---|---|---|

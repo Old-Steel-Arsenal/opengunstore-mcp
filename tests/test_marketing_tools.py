@@ -128,10 +128,34 @@ class CampaignTools(unittest.TestCase):
             self.client.get_method.assert_called_with(CAMP + f"campaign_{action}", {"campaign": "c1"})
         self.assertFalse(self.client.call_method.called)
 
+    def test_preview_hands_back_the_pos_code_under_the_name_send_takes(self):
+        # The keys campaign_preview returns at the POS; the code is `confirm` there.
+        pos = {"campaign": "c1", "status": "Draft", "scheduled_at": None, "recipients": 2, "sample": [],
+               "by_source": {}, "by_consent_channel": {}, "skipped": {}, "subject": "Hi", "to": "a@example.com",
+               "html": "<p>x</p>", "text": "x", "in_flight": [], "cannot_send": None, "confirm": "ab12"}
+        self.client.get_method.return_value = dict(pos)
+        out = self.t["marketing_campaign"]("preview", campaign="c1")
+        self.assertEqual(out["code"], "ab12")
+        self.assertNotIn("confirm", out)
+        self.assertEqual({k: v for k, v in out.items() if k != "code"}, {k: v for k, v in pos.items() if k != "confirm"})
+        # The other reads come back as the POS gave them.
+        for action in ("get", "audience", "stats"):
+            self.assertEqual(self.t["marketing_campaign"](action, campaign="c1"), pos)
+
+    def test_only_save_takes_what_changes_a_campaign(self):
+        changes = ({"template": "t"}, {"variables": {"a": 1}}, {"all_subscribed": False}, {"include_tags": []},
+                   {"exclude_tags": ["dealers"]}, {"not_opened": "c0"}, {"scheduled_at": ""}, {"utm_campaign": "x"})
+        for action in ("get", "audience", "preview", "stats", "test", "send", "schedule", "back_to_draft", "pause",
+                       "resume", "cancel"):
+            for change in changes:
+                with self.subTest(action=action, change=change), self.assertRaises(ValueError):
+                    self.t["marketing_campaign"](action, campaign="c1", code="ab12", confirm=True, **change)
+        self.assertFalse(self.client.mock_calls)
+
     def test_every_campaign_write_needs_confirm(self):
         for action in ("save", "test", "pause", "resume", "cancel", "back_to_draft"):
             with self.assertRaises(WriteRefused, msg=action):
-                self.t["marketing_campaign"](action, campaign="c1", template="t")
+                self.t["marketing_campaign"](action, campaign="c1", **({"template": "t"} if action == "save" else {}))
         for action in ("send", "schedule"):
             with self.assertRaises(WriteRefused, msg=action):
                 self.t["marketing_campaign"](action, campaign="c1", code="abc")
@@ -175,12 +199,15 @@ class CampaignTools(unittest.TestCase):
         rows = [{"email": "a@example.com", "first_name": "A"}, "b@example.com"]
         self.t["marketing_import"](rows, tags=[" show "], consent_channel="sign-up sheet", source="show")
         self.client.call_method.assert_called_with(API + "import_contacts", {
-            "contacts": rows, "tags": ["show"], "consent_channel": "sign-up sheet", "source": "show", "dry_run": 1})
+            "contacts": rows, "tags": ["show"], "consent_channel": "sign-up sheet", "source": "show", "dry_run": 1},
+            timeout=marketing._IMPORT_TIMEOUT)
         with self.assertRaises(WriteRefused):
             self.t["marketing_import"](rows, dry_run=False)
         self.assertEqual(self.client.call_method.call_count, 1)
         self.t["marketing_import"](rows, dry_run=False, confirm=True)
         self.assertEqual(self.client.call_method.call_args.args[1]["dry_run"], 0)
+        # Longer than the client's usual wait: the POS writes a long list in one request.
+        self.assertGreaterEqual(self.client.call_method.call_args.kwargs["timeout"], 120)
 
     def test_overview_caps_the_campaign_count(self):
         self.t["marketing_overview"](campaigns=0)
@@ -196,6 +223,9 @@ class CampaignTools(unittest.TestCase):
         self.client.get_method.assert_called_with(arrivals + "overview", {"coupon": "EXAMPLE20"})
         self.t["marketing_arrivals"]("recipients", product_ids=[101, 102])
         self.client.get_method.assert_called_with(arrivals + "recipients", {"product_ids": [101, 102]})
+        # No products named is the offered picks, however it is said.
+        self.t["marketing_arrivals"]("recipients", product_ids=[])
+        self.client.get_method.assert_called_with(arrivals + "recipients", {})
         for kwargs in ({"action": "create", "product_ids": [101]}, {"action": "clear"}):
             with self.assertRaises(WriteRefused):
                 self.t["marketing_arrivals"](**kwargs)

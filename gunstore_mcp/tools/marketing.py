@@ -1,11 +1,14 @@
 """Marketing tools: the POS's own marketing list (Marketing Contact, its consent status, tags, event log and
 back-in-stock / model-alert reminder requests).
 
-Reads: ``marketing_find``, ``marketing_contact``, ``marketing_requests`` with action="list". Writes need
-``confirm=true``: ``marketing_tags``, ``marketing_consent``, ``marketing_requests`` close. Every call goes
-through a POS endpoint (``ffl_core.api.marketing``) that keeps the marketing rules server-side: consent
+Reads: ``marketing_find``, ``marketing_contact``, ``marketing_overview``, ``marketing_requests`` / ``marketing_template`` /
+``marketing_campaign`` / ``marketing_arrivals`` with the read actions. Writes need ``confirm=true``: ``marketing_tags``, ``marketing_consent``,
+``marketing_requests`` close, the writing actions of ``marketing_template`` / ``marketing_campaign``, and
+``marketing_import`` once it is not a dry run. Every call goes through a POS endpoint
+(``ffl_core.api.marketing``, ``ffl_core.api.marketing_campaigns`` and ``ffl_core.api.marketing_arrivals``) that keeps the marketing rules server-side: consent
 only moves forward (an unsubscribed, bounced or complained contact is never put back here), only a
-manager may put a suppressed contact back (not from here), a tag is a slug. Nothing here sends email. A store with marketing
+manager may put a suppressed contact back (not from here), a tag is a slug. Only ``marketing_campaign`` send,
+schedule and resume email customers, and only with a confirmation code from a fresh preview. A store with marketing
 switched off (Marketing Settings › Enabled) refuses every call and says so.
 
 Full surface only. A user whose only POS role is Marketing User can sign in to the full connector and use
@@ -106,3 +109,222 @@ def register(mcp: Any) -> None:
             raise ValueError("close needs request.")
         require_confirm(f"marketing_requests close {request}", confirm)
         return client.call_method(_API + "close_request", {"request": request})
+
+    register_campaigns(mcp)
+
+
+_IMPORT_TIMEOUT = 120   # the POS writes an import row by row in one request: 5000 rows outlast the usual 30 s
+_CAMPAIGN_API = "ffl_core.api.marketing_campaigns."
+_ARRIVALS_API = "ffl_core.api.marketing_arrivals."
+_CAMPAIGN_GETS = {"get": "campaign_get", "audience": "campaign_audience", "preview": "campaign_preview",
+                  "stats": "campaign_stats"}
+_CAMPAIGN_POSTS = {"test": "campaign_test", "pause": "campaign_pause", "resume": "campaign_resume",
+                   "cancel": "campaign_cancel", "back_to_draft": "campaign_back_to_draft"}
+
+
+def _page(limit: int, start: int, default: int) -> dict:
+    return {"limit": min(max(limit or default, 1), 200), "start": max(start, 0)}
+
+
+def _given(**kw: Any) -> dict:
+    """The arguments that were actually passed: None means "leave as it is" at the POS."""
+    return {k: v for k, v in kw.items() if v is not None}
+
+
+def register_campaigns(mcp: Any) -> None:
+    @mcp.tool()
+    def marketing_template(action: Literal["list", "get", "save", "preview", "test"] = "list",
+                           template: str | None = None, subject: str | None = None, body: str | None = None,
+                           preheader: str | None = None, sample: dict[str, Any] | None = None,
+                           contact: str | None = None, search: str | None = None, limit: int = 50,
+                           start: int = 0, confirm: bool = False) -> Any:
+        """Marketing email templates (the body of a marketing email; the store's header, address and unsubscribe
+        link are added around it). list / get / preview are read-only; save changes the store's templates and
+        test queues one email to the signed-in user's own address only. Sends nothing to customers.
+
+
+        list: latest change first; search is part of a name or subject; limit (at most 200) and start page.
+        get: template (its name) with subject, preheader, body and sample values (Jinja source).
+        save (needs a manager): create (new name: lowercase letters, digits, dashes, up to 60; subject and body required) or
+        change template. Omitted parts stay as they are; preheader "" clears it. The POS renders it with
+        sample and refuses with the list of what is wrong (untracked links, unsupported HTML or CSS, unknown
+        names); links must be href="{{ track(url) }}". A campaign already confirmed keeps its own copy.
+        Requires confirm=true.
+        preview: render without saving or sending: a saved template, or subject / preheader / body given here
+        (alone, or replacing parts of template); sample overrides the sample values; contact is the email of a
+        marketing contact to render it for. Returns {subject, html, text, problems}: problems lists what
+        save would refuse, empty when it would pass.
+        test (needs a manager): queue the saved template (rendered with its sample values) to the signed-in user's own address,
+        never to a customer; refused if that address is unsubscribed, bounced or complained. Returns {queued,
+        email, status}: queued false with a status that can get mail means the POS mail queue itself holds
+        an unsubscribe for that address (Email Unsubscribe). Requires confirm=true."""
+        client = get_client()
+        if action == "list":
+            if template:
+                raise ValueError("list takes no template: use search.")
+            return client.get_method(_CAMPAIGN_API + "template_list", {"search": search, **_page(limit, start, 50)})
+        if not template and not (action == "preview" and (body or subject)):
+            raise ValueError(f"{action} needs template.")
+        if action == "get":
+            return client.get_method(_CAMPAIGN_API + "template_get", {"template": template})
+        if action == "preview":
+            return client.call_method(_CAMPAIGN_API + "template_preview", _given(
+                template=template, subject=subject, preheader=preheader, body=body, sample=sample, contact=contact))
+        require_confirm(f"marketing_template {action} {template}", confirm)
+        if action == "test":
+            return client.call_method(_CAMPAIGN_API + "template_test", {"template": template})
+        return client.call_method(_CAMPAIGN_API + "template_save", _given(
+            template=template, subject=subject, preheader=preheader, body=body, sample=sample))
+
+    @mcp.tool()
+    def marketing_campaign(action: Literal["list", "get", "save", "audience", "preview", "test", "send",
+                                           "schedule", "back_to_draft", "pause", "resume", "cancel", "stats"] = "list",
+                           campaign: str | None = None, template: str | None = None,
+                           variables: dict[str, Any] | None = None, all_subscribed: bool | None = None,
+                           include_tags: list[str] | None = None, exclude_tags: list[str] | None = None,
+                           not_opened: str | None = None, scheduled_at: str | None = None,
+                           utm_campaign: str | None = None, code: str | None = None, status: str | None = None,
+                           limit: int = 20, start: int = 0, confirm: bool = False) -> Any:
+        """Marketing email campaigns: one send of a template to an audience of subscribed contacts. send,
+        schedule and resume EMAIL REAL CUSTOMERS. Always preview first, show the user what it returns, and
+        send or schedule only with the code from that preview and the user's yes. list / get / audience /
+        preview / stats are read-only.
+
+
+        Flow: save a draft, preview, show the user recipients, skipped (by reason), in_flight (other campaigns
+        still sending that may reach the same people), cannot_send and the rendered email, then send, or
+        schedule when the campaign has a scheduled_at. Any change to the campaign or its template after the
+        preview voids the code: preview again.
+        list: latest change first, each with its numbers; status = Draft, Scheduled, Sending, Paused, Sent or
+        Cancelled; limit (at most 200) and start page.
+        get / stats / audience: one campaign (campaign is its key): its state and numbers / counts of what
+        was sent, skipped, opened, clicked, bounced, complained / who it would reach now, by source and
+        consent channel, with the contacts skipped and why.
+        save: create a draft (campaign: lowercase letters, digits, dashes, up to 80, never used before;
+        template required) or change a draft; only a draft can change. Omitted arguments stay as they are, ""
+        or [] clears one. The audience is subscribed contacts with any of include_tags, or everyone with
+        all_subscribed, minus exclude_tags; not_opened is another campaign key (only those it was sent to who
+        did not open it; refused when that campaign's opens were not recorded). scheduled_at is ISO 8601 (no offset = the store's time); leave it empty to send on
+        confirmation. variables are the values the template uses. Sends nothing. Requires confirm=true.
+        preview: the audience, the email as its first recipient gets it, in_flight, cannot_send (why a send
+        would be refused now, null if none) and code (null unless a draft). Sends nothing.
+        test: queue the campaign's email to the signed-in user's own address only, never to customers; can be
+        repeated; answers like marketing_template test. Requires confirm=true.
+        send: a draft with NO scheduled_at goes out now. Needs code. A campaign with a send time can only be
+        scheduled. Requires confirm=true and a manager.
+        schedule: a draft with a future scheduled_at is queued for that time; the audience is read then. Needs
+        code. Requires confirm=true and a manager.
+        back_to_draft: take a Scheduled campaign off the schedule so it can be changed; nothing is sent, and
+        sending or scheduling it again needs a new preview and code. Needs a manager. Requires confirm=true.
+        pause: stop queueing a Sending campaign (mail already queued still goes out). resume: continue a
+        Paused one, emailing the people not yet reached; needs a manager. cancel: NOT RECOVERABLE; a draft,
+        scheduled or paused campaign is cancelled (pause a Sending one first: it is refused otherwise); mail already queued still
+        goes out; needs a manager. Each requires confirm=true.
+        The POS refuses what the campaign state or its settings do not allow (bounce and complaint feeds not
+        connected, mail not set up, wrong status); its reason comes back as written."""
+        client = get_client()
+        if action == "list":
+            if campaign:
+                raise ValueError("list takes no campaign: filter by status.")
+            return client.get_method(_CAMPAIGN_API + "campaign_list", {"status": status, **_page(limit, start, 20)})
+        if not campaign:
+            raise ValueError(f"{action} needs campaign.")
+        if action != "save":
+            stray = sorted(_given(template=template, variables=variables, all_subscribed=all_subscribed,
+                                  include_tags=include_tags, exclude_tags=exclude_tags, not_opened=not_opened,
+                                  scheduled_at=scheduled_at, utm_campaign=utm_campaign))
+            if stray:
+                raise ValueError(f"{action} takes no {', '.join(stray)}: only save changes a campaign. "
+                                 "Save the draft, preview it again, then " + action + ".")
+        if action in _CAMPAIGN_GETS:
+            out = client.get_method(_CAMPAIGN_API + _CAMPAIGN_GETS[action], {"campaign": campaign})
+            if action == "preview" and isinstance(out, dict) and "confirm" in out:
+                # The POS names the code `confirm`; here that name is the confirm=true gate.
+                out = {("code" if key == "confirm" else key): value for key, value in out.items()}
+            return out
+        if action in ("send", "schedule"):
+            if not (code or "").strip():
+                raise ValueError(f"{action} needs code: the confirmation code from marketing_campaign preview. "
+                                 "Preview, show the user the result, then use that code.")
+        elif code:
+            raise ValueError(f"{action} takes no code.")
+        require_confirm(f"marketing_campaign {action} {campaign}", confirm)
+        if action == "save":
+            return client.call_method(_CAMPAIGN_API + "campaign_save", _given(
+                campaign=campaign, template=template, variables=variables, all_subscribed=all_subscribed,
+                include_tags=None if include_tags is None else _tags(include_tags),
+                exclude_tags=None if exclude_tags is None else _tags(exclude_tags),
+                not_opened=not_opened, scheduled_at=scheduled_at, utm_campaign=utm_campaign))
+        if action in ("send", "schedule"):
+            return client.call_method(_CAMPAIGN_API + f"campaign_{action}",
+                                      {"campaign": campaign, "confirm": code.strip()})
+        return client.call_method(_CAMPAIGN_API + _CAMPAIGN_POSTS[action], {"campaign": campaign})
+
+    @mcp.tool()
+    def marketing_arrivals(action: Literal["list", "recipients", "create", "clear"] = "list",
+                           product_ids: list[int] | None = None, coupon: str | None = None,
+                           confirm: bool = False) -> Any:
+        """New arrivals: the products the website listed that no new-arrivals email has announced yet, and the
+        draft campaign made from them. Nothing here sends email: a draft is previewed and sent with
+        marketing_campaign.
+
+        list: the waiting products as the website shows each right now ({id, state, name, price_label, image,
+        url, listed_at, models, no_coupon}), picked (the ids offered for the next email, at most max),
+        mode (Off, Dry run or Live), answered (false when the website did not answer), coupon / coupon_error
+        when a coupon is named, and cannot_send. Only state "listable" can be announced. Empty while the New
+        arrivals email is Off (Marketing Settings, Automatic emails). Read-only.
+        recipients: who an email of product_ids (omit for the offered picks) would reach now: the new-arrivals
+        list, plus the people watching a model among the products, who get a version with their model first.
+        Read-only.
+        create: make a draft campaign announcing product_ids (1 to 8 listable ids from list), with coupon (a
+        coupon code of the website) when given. Returns {campaign, status, mode}. Then marketing_campaign
+        preview and send: it is sent now, never scheduled, and the send is refused if a product was sold or
+        changed on the website since. In Dry run the draft cannot be sent. Requires confirm=true.
+        clear: take every waiting product off the list so no email announces it (the products stay on the
+        website). Needs a manager. Requires confirm=true."""
+        client = get_client()
+        if action == "list":
+            return client.get_method(_ARRIVALS_API + "overview", _given(coupon=coupon))
+        if action == "recipients":
+            return client.get_method(_ARRIVALS_API + "recipients", _given(product_ids=product_ids or None))
+        if action == "create" and not product_ids:
+            raise ValueError("create needs product_ids: 1 to 8 ids from marketing_arrivals list.")
+        if action == "clear" and (product_ids or coupon):
+            raise ValueError("clear takes no product_ids or coupon: it clears the whole list.")
+        require_confirm(f"marketing_arrivals {action}", confirm)
+        if action == "clear":
+            return client.call_method(_ARRIVALS_API + "clear", {})
+        return client.call_method(_ARRIVALS_API + "create_campaign", _given(product_ids=product_ids, coupon=coupon))
+
+    @mcp.tool()
+    def marketing_import(contacts: list[dict[str, Any] | str], tags: list[str] | None = None,
+                         consent_channel: str | None = None, source: str | None = None, dry_run: bool = True,
+                         confirm: bool = False) -> Any:
+        """Add a batch of contacts to the marketing list. A dry run by default: reports what would happen and
+        writes nothing; dry_run=false with confirm=true writes. Sends nothing.
+
+
+        contacts: [{email, first_name, last_name}] or plain addresses, at most 5000. A new address becomes a Not
+        Subscribed contact; blank names are filled, never overwritten; every contact gets tags (lowercase
+        letters, digits, dashes). With consent_channel (where they agreed, e.g. "sign-up sheet") a Not
+        Subscribed contact becomes Subscribed: give it only for people who really agreed to marketing email.
+        Without it nobody's status changes. A contact that unsubscribed, bounced or complained is never
+        touched. source says where the list came from. Needs a manager.
+        Returns the counts (rows, created, existing, subscribed, kept_suppressed, invalid, duplicates, tagged
+        per tag, ...); a dry run reports the same numbers the real run then gives. Run the dry run first and
+        show the user."""
+        if not contacts:
+            raise ValueError("Give at least one contact.")
+        if not dry_run:
+            require_confirm("marketing_import", confirm)
+        return get_client().call_method(_API + "import_contacts", _given(
+            contacts=contacts, tags=None if tags is None else _tags(tags), consent_channel=consent_channel,
+            source=source, dry_run=1 if dry_run else 0), timeout=_IMPORT_TIMEOUT)
+
+    @mcp.tool()
+    def marketing_overview(campaigns: int = 5) -> Any:
+        """The marketing list at a glance: contacts per status, each tag with its contacts and subscribed
+        count (largest first), the latest campaigns with their numbers, and cannot_send (why a campaign would
+        not be sent right now, null if it would). Read-only. campaigns is how many latest campaigns (at most
+        200)."""
+        return get_client().get_method(_API + "overview", {"campaigns": min(max(campaigns, 1), 200)})

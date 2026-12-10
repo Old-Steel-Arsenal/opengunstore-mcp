@@ -155,8 +155,9 @@ def register_campaigns(mcp: Any) -> None:
         marketing contact to render it for. Returns {subject, html, text, problems}: problems lists what
         save would refuse, empty when it would pass.
         test (needs a manager): queue the saved template (rendered with its sample values) to the signed-in user's own address,
-        never to a customer; refused if that address is unsubscribed, bounced or complained. Requires
-        confirm=true."""
+        never to a customer; refused if that address is unsubscribed, bounced or complained. Returns {queued,
+        email, status}: queued false with a status that can get mail means the POS mail queue itself holds
+        an unsubscribe for that address (Email Unsubscribe). Requires confirm=true."""
         client = get_client()
         if action == "list":
             if template:
@@ -208,7 +209,7 @@ def register_campaigns(mcp: Any) -> None:
         preview: the audience, the email as its first recipient gets it, in_flight, cannot_send (why a send
         would be refused now, null if none) and code (null unless a draft). Sends nothing.
         test: queue the campaign's email to the signed-in user's own address only, never to customers; can be
-        repeated. Requires confirm=true.
+        repeated; answers like marketing_template test. Requires confirm=true.
         send: a draft with NO scheduled_at goes out now. Needs code. A campaign with a send time can only be
         scheduled. Requires confirm=true and a manager.
         schedule: a draft with a future scheduled_at is queued for that time; the audience is read then. Needs

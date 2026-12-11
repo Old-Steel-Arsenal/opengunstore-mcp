@@ -232,7 +232,8 @@ class CampaignTools(unittest.TestCase):
 
     def test_only_save_takes_what_changes_a_campaign(self):
         changes = ({"template": "t"}, {"variables": {"a": 1}}, {"all_subscribed": False}, {"include_tags": []},
-                   {"exclude_tags": ["dealers"]}, {"not_opened": "c0"}, {"scheduled_at": ""}, {"utm_campaign": "x"})
+                   {"exclude_tags": ["dealers"]}, {"not_opened": "c0"}, {"scheduled_at": ""}, {"utm_campaign": "x"},
+                   {"title": "Spring sale"})
         for action in ("get", "audience", "preview", "stats", "test", "send", "schedule", "back_to_draft", "pause",
                        "resume", "cancel"):
             for change in changes:
@@ -261,6 +262,15 @@ class CampaignTools(unittest.TestCase):
         self.client.call_method.assert_called_with(CAMP + "campaign_save", {
             "campaign": "c1", "template": "t", "variables": {"a": 1}, "all_subscribed": False,
             "include_tags": ["vip"], "exclude_tags": []})
+
+    def test_save_makes_a_campaign_from_its_title_without_a_key(self):
+        self.t["marketing_campaign"]("save", title="Spring sale", template="t", include_tags=["vip"], confirm=True)
+        self.client.call_method.assert_called_with(CAMP + "campaign_save", {
+            "title": "Spring sale", "template": "t", "include_tags": ["vip"]})
+        self.client.reset_mock()
+        with self.assertRaises(ValueError):
+            self.t["marketing_campaign"]("save", title=" ", template="t", confirm=True)
+        self.assertFalse(self.client.mock_calls)
 
     def test_state_changes_go_to_their_endpoints(self):
         for action in ("test", "pause", "resume", "cancel", "back_to_draft"):

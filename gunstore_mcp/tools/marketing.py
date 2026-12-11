@@ -186,7 +186,7 @@ def register_campaigns(mcp: Any) -> None:
     @mcp.tool()
     def marketing_campaign(action: Literal["list", "get", "save", "audience", "preview", "test", "send",
                                            "schedule", "back_to_draft", "pause", "resume", "cancel", "stats"] = "list",
-                           campaign: str | None = None, template: str | None = None,
+                           campaign: str | None = None, title: str | None = None, template: str | None = None,
                            variables: dict[str, Any] | None = None, all_subscribed: bool | None = None,
                            include_tags: list[str] | None = None, exclude_tags: list[str] | None = None,
                            not_opened: str | None = None, scheduled_at: str | None = None,
@@ -207,8 +207,9 @@ def register_campaigns(mcp: Any) -> None:
         get / stats / audience: one campaign (campaign is its key): its state and numbers / counts of what
         was sent, skipped, opened, clicked, bounced, complained / who it would reach now, by source and
         consent channel, with the contacts skipped and why.
-        save: create a draft (campaign: lowercase letters, digits, dashes, up to 80, never used before;
-        template required) or change a draft; only a draft can change. Omitted arguments stay as they are, ""
+        save: create a draft (title: its name, as staff see it; template required; the POS makes its key from
+        the title and the date and returns it as campaign) or change one (campaign = its key; title renames
+        it); only a draft's sending fields can change. Omitted arguments stay as they are, ""
         or [] clears one. The audience is subscribed contacts with any of include_tags, or everyone with
         all_subscribed, minus exclude_tags; not_opened is another campaign key (only those it was sent to who
         did not open it; refused when that campaign's opens were not recorded). scheduled_at is ISO 8601 (no offset = the store's time); leave it empty to send on
@@ -234,10 +235,11 @@ def register_campaigns(mcp: Any) -> None:
             if campaign:
                 raise ValueError("list takes no campaign: filter by status.")
             return client.get_method(_CAMPAIGN_API + "campaign_list", {"status": status, **_page(limit, start, 20)})
-        if not campaign:
-            raise ValueError(f"{action} needs campaign.")
+        if not campaign and not (action == "save" and (title or "").strip()):
+            raise ValueError("save needs campaign (to change one) or title (to make one)." if action == "save"
+                             else f"{action} needs campaign.")
         if action != "save":
-            stray = sorted(_given(template=template, variables=variables, all_subscribed=all_subscribed,
+            stray = sorted(_given(title=title, template=template, variables=variables, all_subscribed=all_subscribed,
                                   include_tags=include_tags, exclude_tags=exclude_tags, not_opened=not_opened,
                                   scheduled_at=scheduled_at, utm_campaign=utm_campaign))
             if stray:
@@ -255,10 +257,10 @@ def register_campaigns(mcp: Any) -> None:
                                  "Preview, show the user the result, then use that code.")
         elif code:
             raise ValueError(f"{action} takes no code.")
-        require_confirm(f"marketing_campaign {action} {campaign}", confirm)
+        require_confirm(f"marketing_campaign {action} {campaign or title}", confirm)
         if action == "save":
             return client.call_method(_CAMPAIGN_API + "campaign_save", _given(
-                campaign=campaign, template=template, variables=variables, all_subscribed=all_subscribed,
+                campaign=campaign, title=title, template=template, variables=variables, all_subscribed=all_subscribed,
                 include_tags=None if include_tags is None else _tags(include_tags),
                 exclude_tags=None if exclude_tags is None else _tags(exclude_tags),
                 not_opened=not_opened, scheduled_at=scheduled_at, utm_campaign=utm_campaign))

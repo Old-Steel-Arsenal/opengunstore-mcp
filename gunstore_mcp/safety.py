@@ -73,6 +73,9 @@ MCP_NEVER_WRITES: dict[str, frozenset[str]] = {
     # refuses a second active processor:
     # frappe_run_method('ffl_integrations.payments.hub.toggle', ..., confirm=true).
     "Payroc Settings": frozenset({"enabled"}),
+    # The SNS stamps are the site's record of a verified message; an automatic email's mode goes through
+    # marketing_automation(action='set_mode'), one row by key on the POS.
+    "Marketing Settings": frozenset({"sns_confirmed_at", "sns_confirmed_topic", "automations"}),
 }
 
 _PW_TTL = 600.0  # re-describe a doctype's Password fields at most every 10 min

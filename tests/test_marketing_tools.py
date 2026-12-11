@@ -34,10 +34,11 @@ class MarketingTools(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def test_the_ten_tools_and_none_on_the_read_only_surface(self):
+    def test_the_thirteen_tools_and_none_on_the_read_only_surface(self):
         self.assertEqual(set(self.t), {"marketing_find", "marketing_contact", "marketing_tags", "marketing_consent",
                                        "marketing_requests", "marketing_template", "marketing_campaign",
-                                       "marketing_import", "marketing_overview", "marketing_arrivals"})
+                                       "marketing_import", "marketing_overview", "marketing_arrivals",
+                                       "marketing_contacts_bulk", "marketing_settings", "marketing_automation"})
         self.assertFalse(set(self.t) & set(modes.CPA_TOOL_NAMES))
 
     def test_every_write_needs_confirm(self):
@@ -86,6 +87,93 @@ class MarketingTools(unittest.TestCase):
                 self.t[tool](**kwargs)
         self.assertFalse(self.client.mock_calls)
 
+    # ── bulk, resubscribe, settings and automatic emails ─────────────────────────────────────────────────
+
+    def test_admin_writes_need_confirm(self):
+        for tool, kwargs in (("marketing_consent", {"contact": "a@b.com", "action": "resubscribe", "note": "asked"}),
+                             ("marketing_contacts_bulk", {"action": "tag", "contacts": ["a@b.com"], "add": ["vip"]}),
+                             ("marketing_contacts_bulk", {"action": "unsubscribe", "contacts": ["a@b.com"]}),
+                             ("marketing_settings", {"action": "save", "values": {"track_opens": 1}}),
+                             ("marketing_settings", {"action": "test_email"}),
+                             ("marketing_automation", {"action": "set_mode", "key": "welcome", "mode": "Live"}),
+                             ("marketing_automation", {"action": "save", "values": {"label": "Thanks"}}),
+                             ("marketing_automation", {"action": "save", "key": "custom-thanks", "values": {"delay_days": 2}}),
+                             ("marketing_automation", {"action": "delete", "key": "custom-thanks"})):
+            with self.assertRaises(WriteRefused, msg=f"{tool} {kwargs}"):
+                self.t[tool](**kwargs)
+        self.assertFalse(self.client.mock_calls)
+
+    def test_resubscribe_needs_a_reason_and_goes_to_its_endpoint(self):
+        with self.assertRaises(ValueError):
+            self.t["marketing_consent"]("a@b.com", "resubscribe", note=" ", confirm=True)
+        self.t["marketing_consent"]("a@b.com", "resubscribe", note=" asked in store ", confirm=True)
+        self.client.call_method.assert_called_with(API + "resubscribe", {"contact": "a@b.com", "reason": "asked in store"})
+
+    def test_bulk_goes_to_the_all_or_nothing_endpoints(self):
+        self.t["marketing_contacts_bulk"]("tag", [" a@b.com ", ""], add=["vip"], remove=["old"], confirm=True)
+        self.client.call_method.assert_called_with(API + "tag_contacts",
+                                                   {"contacts": ["a@b.com"], "add": ["vip"], "remove": ["old"]})
+        self.t["marketing_contacts_bulk"]("unsubscribe", ["a@b.com", "c@d.com"], confirm=True)
+        self.client.call_method.assert_called_with(API + "unsubscribe_contacts", {"contacts": ["a@b.com", "c@d.com"]})
+        for kwargs in ({"action": "tag", "contacts": ["a@b.com"]},
+                       {"action": "tag", "contacts": ["a@b.com"], "add": ["x"], "remove": ["x"]},
+                       {"action": "unsubscribe", "contacts": ["a@b.com"], "add": ["x"]},
+                       {"action": "unsubscribe", "contacts": []},
+                       {"action": "unsubscribe", "contacts": [f"{i}@b.com" for i in range(501)]}):
+            self.client.reset_mock()
+            with self.assertRaises(ValueError, msg=kwargs):
+                self.t["marketing_contacts_bulk"](confirm=True, **kwargs)
+            self.assertFalse(self.client.mock_calls)
+
+    def test_settings_save_only_the_editable_fields(self):
+        with self.assertRaises(ValueError):
+            self.t["marketing_settings"]("save", {"sns_confirmed_at": "2026-01-01"}, confirm=True)
+        with self.assertRaises(ValueError):
+            self.t["marketing_settings"]("save", {"automations": []}, confirm=True)
+        self.assertFalse(self.client.mock_calls)
+        self.t["marketing_settings"]("save", {"enabled": 0}, confirm=True)
+        self.client.update_document.assert_called_with("Marketing Settings", "Marketing Settings", {"enabled": 0})
+        self.t["marketing_settings"]("test_email", confirm=True)
+        self.client.call_method.assert_called_with("ffl_core.api.marketing_mail.send_test_email", {})
+
+    def test_settings_get_joins_the_page_state(self):
+        self.client.get_document.return_value = {"enabled": 1}
+        self.client.get_method.return_value = {"connected": True, "automations": []}
+        out = self.t["marketing_settings"]()
+        self.assertEqual(out, {"settings": {"enabled": 1}, "connected": True, "automations": []})
+        self.assertFalse(self.client.update_document.called)
+
+    def test_set_mode_changes_only_its_row_and_keeps_the_others(self):
+        self.client.get_document.return_value = {"automations": [
+            {"name": "r1", "key": "welcome", "mode": "Live", "since": "x"},
+            {"name": "r2", "key": "reviews", "mode": "Off"}]}
+        self.client.get_method.return_value = {"automations": [{"key": "reviews", "mode": "Dry run"}]}
+        out = self.t["marketing_automation"]("set_mode", key="reviews", mode="Dry run", confirm=True)
+        self.client.update_document.assert_called_with("Marketing Settings", "Marketing Settings", {"automations": [
+            {"name": "r1", "key": "welcome", "mode": "Live"}, {"name": "r2", "key": "reviews", "mode": "Dry run"}]})
+        self.assertEqual(out, {"key": "reviews", "mode": "Dry run"})
+        self.t["marketing_automation"]("set_mode", key="custom-new", mode="Off", confirm=True)
+        rows = self.client.update_document.call_args.args[2]["automations"]
+        self.assertEqual(rows[-1], {"key": "custom-new", "mode": "Off"})
+
+    def test_custom_emails_are_made_changed_and_deleted_by_their_fields(self):
+        self.t["marketing_automation"]("save", values={"label": "Thanks", "trigger": "Store purchase",
+                                                       "template": "thanks"}, confirm=True)
+        self.client.create_document.assert_called_with("Marketing Custom Email", {
+            "label": "Thanks", "trigger": "Store purchase", "template": "thanks"})
+        self.t["marketing_automation"]("save", key="custom-thanks", values={"delay_days": 3}, confirm=True)
+        self.client.update_document.assert_called_with("Marketing Custom Email", "custom-thanks", {"delay_days": 3})
+        self.t["marketing_automation"]("delete", key="custom-thanks", confirm=True)
+        self.client.delete_document.assert_called_with("Marketing Custom Email", "custom-thanks")
+        self.client.reset_mock()
+        for kwargs in ({"action": "save", "values": {"key": "x"}},
+                       {"action": "save", "values": {"label": "x"}, "mode": "Live"},
+                       {"action": "get"}, {"action": "delete"},
+                       {"action": "set_mode", "key": "welcome"},
+                       {"action": "list", "key": "welcome"}):
+            with self.assertRaises(ValueError, msg=kwargs):
+                self.t["marketing_automation"](confirm=True, **kwargs)
+        self.assertFalse(self.client.mock_calls)
 
 CAMP = "ffl_core.api.marketing_campaigns."
 

@@ -6,8 +6,7 @@ Reads: ``marketing_find``, ``marketing_contact``, ``marketing_overview``, ``mark
 ``marketing_requests`` close, the writing actions of ``marketing_template`` / ``marketing_campaign``, and
 ``marketing_import`` once it is not a dry run. Every call goes through a POS endpoint
 (``ffl_core.api.marketing``, ``ffl_core.api.marketing_campaigns`` and ``ffl_core.api.marketing_arrivals``) that keeps the marketing rules server-side: consent
-only moves forward (an unsubscribed, bounced or complained contact is never put back here), only a
-manager may put a suppressed contact back (not from here), a tag is a slug. Only ``marketing_campaign`` send,
+only moves forward except for a manager's resubscribe with a reason, a tag is a slug. Only ``marketing_campaign`` send,
 schedule and resume email customers, and only with a confirmation code from a fresh preview. A store with marketing
 switched off (Marketing Settings › Enabled) refuses every call and says so.
 
@@ -19,7 +18,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from ..frappe_client import get_client
-from ..safety import require_confirm
+from ..safety import check_fields_writable, require_confirm
 
 _API = "ffl_core.api.marketing."
 Status = Literal["Not Subscribed", "Subscribed", "Unsubscribed", "Bounced", "Complained"]
@@ -66,25 +65,32 @@ def register(mcp: Any) -> None:
         return get_client().call_method(_API + "tag_contact", {"contact": contact, "add": add, "remove": remove})
 
     @mcp.tool()
-    def marketing_consent(contact: str, action: Literal["subscribe", "unsubscribe"], channel: str | None = None,
+    def marketing_consent(contact: str, action: Literal["subscribe", "unsubscribe", "resubscribe"], channel: str | None = None,
                           note: str | None = None, confirm: bool = False) -> Any:
         """Change a marketing contact's consent, forward only.
 
         subscribe: record a consent given outside the website (channel says where: "in store", "phone";
         note is optional). Only a Not Subscribed contact moves to Subscribed; one that unsubscribed, bounced
-        or complained is refused (only a manager, on the contact's form in the POS, can put one back).
+        or complained is refused (see resubscribe).
         unsubscribe: stop marketing mail to the contact, e.g. to honour an opt-out (note is the reason,
         optional). Marketing User or a manager; a contact already bounced or complained stays as it is.
+        resubscribe: put a contact that unsubscribed, bounced or complained back to Subscribed. A manager's;
+        note (required) is why this person may be emailed again. Only on the person's own word: never to
+        undo an unsubscribe they made.
         Who did it goes on the contact's log. Sends nothing. Requires confirm=true."""
         if action == "subscribe" and not (channel or "").strip():
             raise ValueError("subscribe needs channel: where the consent was given.")
         if action == "unsubscribe" and channel:
             raise ValueError("unsubscribe takes no channel: give the reason as note.")
+        if action == "resubscribe" and (channel or not (note or "").strip()):
+            raise ValueError("resubscribe takes no channel and needs note: why they may be emailed again.")
         require_confirm(f"marketing_consent {action} {contact}", confirm)
         client = get_client()
         if action == "subscribe":
             return client.call_method(_API + "record_consent", {"contact": contact, "channel": channel,
                                                                 "note": note})
+        if action == "resubscribe":
+            return client.call_method(_API + "resubscribe", {"contact": contact, "reason": note.strip()})
         return client.call_method(_API + "unsubscribe", {"contact": contact, "reason": note})
 
     @mcp.tool()
@@ -111,6 +117,7 @@ def register(mcp: Any) -> None:
         return client.call_method(_API + "close_request", {"request": request})
 
     register_campaigns(mcp)
+    register_admin(mcp)
 
 
 _IMPORT_TIMEOUT = 120   # the POS writes an import row by row in one request: 5000 rows outlast the usual 30 s
@@ -328,3 +335,145 @@ def register_campaigns(mcp: Any) -> None:
         not be sent right now, null if it would). Read-only. campaigns is how many latest campaigns (at most
         200)."""
         return get_client().get_method(_API + "overview", {"campaigns": min(max(campaigns, 1), 200)})
+
+
+_SETTINGS = "Marketing Settings"
+_CUSTOM = "Marketing Custom Email"
+# What marketing_settings save may change. The SNS confirmation is the site's own record of a verified
+# message, and the automatic emails' modes go through marketing_automation set_mode.
+_SETTINGS_WRITABLE = frozenset({"enabled", "auto_subscribe_customers", "review_url", "email_account", "reply_to",
+                                "track_opens", "track_clicks", "email_accent", "email_logo", "sns_topic_arn"})
+_CUSTOM_WRITABLE = frozenset({"label", "trigger", "delay_days", "item_groups", "template", "include_tags",
+                              "exclude_tags"})
+
+
+def _only(values: dict | None, allowed: frozenset, what: str) -> dict:
+    values = dict(values or {})
+    if not values:
+        raise ValueError(f"Give the {what} fields to change.")
+    bad = sorted(set(values) - allowed)
+    if bad:
+        raise ValueError(f"Not changed here: {', '.join(bad)}. {what.capitalize()} fields: {', '.join(sorted(allowed))}.")
+    return values
+
+
+def register_admin(mcp: Any) -> None:
+    @mcp.tool()
+    def marketing_contacts_bulk(action: Literal["tag", "unsubscribe"], contacts: list[str],
+                                add: list[str] | None = None, remove: list[str] | None = None,
+                                reason: str | None = None, confirm: bool = False) -> Any:
+        """Several marketing contacts at once (their emails, at most 500), all or nothing: a contact that is
+        not on file refuses the whole call.
+        tag: add and remove tags (lowercase letters, digits, dashes). Returns how many contacts each tag was
+        new to / was taken off.
+        unsubscribe: stop marketing mail to them (reason optional, goes on each log); one already
+        suppressed is left as it is. Returns {unsubscribed, unchanged}.
+        Sends nothing. Requires confirm=true."""
+        names = [c.strip() for c in contacts or [] if c and c.strip()]
+        if not names:
+            raise ValueError("Name at least one contact.")
+        if len(names) > 500:
+            raise ValueError("At most 500 contacts at once.")
+        if action == "tag":
+            add, remove = _tags(add), _tags(remove)
+            if reason or not (add or remove):
+                raise ValueError("tag takes add and/or remove, and no reason.")
+            if set(add) & set(remove):
+                raise ValueError("A tag cannot be added and removed at once.")
+        elif add or remove:
+            raise ValueError("unsubscribe takes no tags.")
+        require_confirm(f"marketing_contacts_bulk {action} on {len(names)} contacts", confirm)
+        if action == "tag":
+            return get_client().call_method(_API + "tag_contacts", {"contacts": names, "add": add, "remove": remove})
+        return get_client().call_method(_API + "unsubscribe_contacts", _given(contacts=names, reason=reason))
+
+    @mcp.tool()
+    def marketing_settings(action: Literal["get", "save", "test_email"] = "get", values: dict | None = None,
+                           confirm: bool = False) -> Any:
+        """Marketing Settings: the switch, the sending account, tracking, the email design and the bounce feed.
+
+        get (read-only): the settings, plus connected (bounces and complaints reach the site), verified_at,
+        sender, and the automatic emails with their mode and last-7-days counts.
+        save: change some of enabled, auto_subscribe_customers, review_url, email_account (an Email Account),
+        reply_to, track_opens, track_clicks, email_accent (a #hex colour), email_logo (an image URL),
+        sns_topic_arn. enabled=0 stops every marketing mail at once. Automatic email modes: use
+        marketing_automation set_mode. A System Manager's. Requires confirm=true.
+        test_email: queue a test marketing email to the signed-in user's own address, the way every marketing
+        mail goes. Requires confirm=true."""
+        client = get_client()
+        if action == "get":
+            if values:
+                raise ValueError("get takes no values.")
+            settings = client.get_document(_SETTINGS, _SETTINGS)
+            state = client.get_method("ffl_core.api.marketing_automations.overview", {})
+            return {"settings": settings, **(state or {})}
+        if action == "test_email":
+            if values:
+                raise ValueError("test_email takes no values.")
+            require_confirm("marketing_settings test_email", confirm)
+            return client.call_method("ffl_core.api.marketing_mail.send_test_email", {})
+        clean = _only(values, _SETTINGS_WRITABLE, "settings")
+        check_fields_writable(_SETTINGS, clean)
+        require_confirm(f"marketing_settings save {', '.join(sorted(clean))}", confirm)
+        return client.update_document(_SETTINGS, _SETTINGS, clean)
+
+    @mcp.tool()
+    def marketing_automation(action: Literal["list", "set_mode", "get", "save", "delete"] = "list",
+                             key: str | None = None, mode: Literal["Off", "Dry run", "Live"] | None = None,
+                             values: dict | None = None, confirm: bool = False) -> Any:
+        """The automatic emails: the built-in ones (welcome, new arrivals, reviews, ...) and the custom ones
+        staff add, each Off, Dry run (logs who it would send to, sends nothing) or Live (emails customers).
+
+        list (read-only): every automatic email {key, label, template, mode, custom, sent, would_send} with
+        the last 7 days' counts.
+        set_mode: switch automatic email *key* to mode. Live emails real customers from then on; run Dry run
+        first and show the user its would_send count. Requires confirm=true.
+        get (read-only): custom email *key* in full.
+        save: create a custom email (no key) or change custom email *key*. values: label (its name; the key
+        is made from it), trigger ("Joined the list", "Web order completed" or "Store purchase"), delay_days
+        (0 or more), item_groups ([{"item_group": ...}], for the purchase triggers), template (a Marketing
+        Template), include_tags, exclude_tags (comma-separated). A new one starts Off. Requires confirm=true.
+        delete: delete custom email *key*; its mode row goes with it. Requires confirm=true.
+        Settings and custom emails are a System Manager's."""
+        client = get_client()
+        if action == "list":
+            if key or mode or values:
+                raise ValueError("list takes no key, mode or values.")
+            return (client.get_method("ffl_core.api.marketing_automations.overview", {}) or {}).get("automations", [])
+        if action == "save" and not key:
+            clean = _only(values, _CUSTOM_WRITABLE, "custom email")
+            if mode:
+                raise ValueError("A new custom email starts Off: save it, then set_mode.")
+            check_fields_writable(_CUSTOM, clean)
+            require_confirm(f"marketing_automation create {clean.get('label')!r}", confirm)
+            return client.create_document(_CUSTOM, clean)
+        if not key:
+            raise ValueError(f"{action} needs key.")
+        if action == "get":
+            return client.get_document(_CUSTOM, key)
+        if action == "set_mode":
+            if not mode or values:
+                raise ValueError("set_mode takes key and mode only.")
+            require_confirm(f"marketing_automation set_mode {key} -> {mode}", confirm)
+            check_fields_writable(_SETTINGS, {"automations": []})
+            rows = [{k: r.get(k) for k in ("name", "key", "mode")}
+                    for r in (client.get_document(_SETTINGS, _SETTINGS) or {}).get("automations") or []]
+            row = next((r for r in rows if r["key"] == key), None)
+            if row:
+                row["mode"] = mode
+            else:
+                rows.append({"key": key, "mode": mode})
+            client.update_document(_SETTINGS, _SETTINGS, {"automations": rows})
+            return next((a for a in client.get_method("ffl_core.api.marketing_automations.overview", {})
+                         .get("automations", []) if a.get("key") == key), {"key": key, "mode": mode})
+        if mode:
+            raise ValueError(f"{action} takes no mode: use set_mode.")
+        if action == "save":
+            clean = _only(values, _CUSTOM_WRITABLE, "custom email")
+            check_fields_writable(_CUSTOM, clean)
+            require_confirm(f"marketing_automation save {key}", confirm)
+            return client.update_document(_CUSTOM, key, clean)
+        if values:
+            raise ValueError("delete takes no values.")
+        require_confirm(f"marketing_automation delete {key}", confirm)
+        return client.delete_document(_CUSTOM, key)

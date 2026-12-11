@@ -67,16 +67,15 @@ def register(mcp: Any) -> None:
     @mcp.tool()
     def marketing_consent(contact: str, action: Literal["subscribe", "unsubscribe", "resubscribe"], channel: str | None = None,
                           note: str | None = None, confirm: bool = False) -> Any:
-        """Change a marketing contact's consent, forward only.
+        """Change a marketing contact's consent.
 
         subscribe: record a consent given outside the website (channel says where: "in store", "phone";
         note is optional). Only a Not Subscribed contact moves to Subscribed; one that unsubscribed, bounced
         or complained is refused (see resubscribe).
         unsubscribe: stop marketing mail to the contact, e.g. to honour an opt-out (note is the reason,
         optional). Marketing User or a manager; a contact already bounced or complained stays as it is.
-        resubscribe: put a contact that unsubscribed, bounced or complained back to Subscribed. A manager's;
-        note (required) is why this person may be emailed again. Only on the person's own word: never to
-        undo an unsubscribe they made.
+        resubscribe: put a contact that unsubscribed, bounced or complained back to Subscribed, only when the
+        person themselves asked to be emailed again. A manager's; note (required) says when and how they asked.
         Who did it goes on the contact's log. Sends nothing. Requires confirm=true."""
         if action == "subscribe" and not (channel or "").strip():
             raise ValueError("subscribe needs channel: where the consent was given.")
@@ -428,8 +427,9 @@ def register_admin(mcp: Any) -> None:
 
         list (read-only): every automatic email {key, label, template, mode, custom, sent, would_send} with
         the last 7 days' counts.
-        set_mode: switch automatic email *key* to mode. Live emails real customers from then on; run Dry run
-        first and show the user its would_send count. Requires confirm=true.
+        set_mode: switch automatic email *key* (from list) to mode; the POS changes that row alone and refuses a
+        key it does not know. Live emails real customers from then on; run Dry run first and show the user its
+        would_send count. Requires confirm=true.
         get (read-only): custom email *key* in full.
         save: create a custom email (no key) or change custom email *key*. values: label (its name; the key
         is made from it), trigger ("Joined the list", "Web order completed" or "Store purchase"), delay_days
@@ -452,22 +452,14 @@ def register_admin(mcp: Any) -> None:
         if not key:
             raise ValueError(f"{action} needs key.")
         if action == "get":
+            if mode or values:
+                raise ValueError("get takes key only.")
             return client.get_document(_CUSTOM, key)
         if action == "set_mode":
             if not mode or values:
                 raise ValueError("set_mode takes key and mode only.")
             require_confirm(f"marketing_automation set_mode {key} -> {mode}", confirm)
-            check_fields_writable(_SETTINGS, {"automations": []})
-            rows = [{k: r.get(k) for k in ("name", "key", "mode")}
-                    for r in (client.get_document(_SETTINGS, _SETTINGS) or {}).get("automations") or []]
-            row = next((r for r in rows if r["key"] == key), None)
-            if row:
-                row["mode"] = mode
-            else:
-                rows.append({"key": key, "mode": mode})
-            client.update_document(_SETTINGS, _SETTINGS, {"automations": rows})
-            return next((a for a in client.get_method("ffl_core.api.marketing_automations.overview", {})
-                         .get("automations", []) if a.get("key") == key), {"key": key, "mode": mode})
+            return client.call_method("ffl_core.api.marketing_automations.set_mode", {"key": key, "mode": mode})
         if mode:
             raise ValueError(f"{action} takes no mode: use set_mode.")
         if action == "save":

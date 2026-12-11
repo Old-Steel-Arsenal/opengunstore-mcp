@@ -143,18 +143,17 @@ class MarketingTools(unittest.TestCase):
         self.assertEqual(out, {"settings": {"enabled": 1}, "connected": True, "automations": []})
         self.assertFalse(self.client.update_document.called)
 
-    def test_set_mode_changes_only_its_row_and_keeps_the_others(self):
-        self.client.get_document.return_value = {"automations": [
-            {"name": "r1", "key": "welcome", "mode": "Live", "since": "x"},
-            {"name": "r2", "key": "reviews", "mode": "Off"}]}
-        self.client.get_method.return_value = {"automations": [{"key": "reviews", "mode": "Dry run"}]}
-        out = self.t["marketing_automation"]("set_mode", key="reviews", mode="Dry run", confirm=True)
-        self.client.update_document.assert_called_with("Marketing Settings", "Marketing Settings", {"automations": [
-            {"name": "r1", "key": "welcome", "mode": "Live"}, {"name": "r2", "key": "reviews", "mode": "Dry run"}]})
-        self.assertEqual(out, {"key": "reviews", "mode": "Dry run"})
-        self.t["marketing_automation"]("set_mode", key="custom-new", mode="Off", confirm=True)
-        rows = self.client.update_document.call_args.args[2]["automations"]
-        self.assertEqual(rows[-1], {"key": "custom-new", "mode": "Off"})
+    def test_set_mode_goes_to_the_pos_one_row_by_key(self):
+        self.t["marketing_automation"]("set_mode", key="reviews", mode="Dry run", confirm=True)
+        self.client.call_method.assert_called_with("ffl_core.api.marketing_automations.set_mode",
+                                                   {"key": "reviews", "mode": "Dry run"})
+        self.assertFalse(self.client.update_document.called)
+
+    def test_the_raw_writer_cannot_touch_the_settings_rows_or_stamps(self):
+        from gunstore_mcp.safety import check_fields_writable
+        for field in ("automations", "sns_confirmed_at", "sns_confirmed_topic"):
+            with self.assertRaises(WriteRefused, msg=field):
+                check_fields_writable("Marketing Settings", {field: None})
 
     def test_custom_emails_are_made_changed_and_deleted_by_their_fields(self):
         self.t["marketing_automation"]("save", values={"label": "Thanks", "trigger": "Store purchase",
@@ -169,6 +168,7 @@ class MarketingTools(unittest.TestCase):
         for kwargs in ({"action": "save", "values": {"key": "x"}},
                        {"action": "save", "values": {"label": "x"}, "mode": "Live"},
                        {"action": "get"}, {"action": "delete"},
+                       {"action": "get", "key": "custom-thanks", "values": {"delay_days": 3}},
                        {"action": "set_mode", "key": "welcome"},
                        {"action": "list", "key": "welcome"}):
             with self.assertRaises(ValueError, msg=kwargs):

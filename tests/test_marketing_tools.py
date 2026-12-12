@@ -344,12 +344,18 @@ class CampaignTools(unittest.TestCase):
         self.t["marketing_arrivals"]("create", product_ids=[101, 102], coupon="EXAMPLE20", confirm=True)
         self.client.call_method.assert_called_with(arrivals + "create_campaign",
                                                    {"product_ids": [101, 102], "coupon": "EXAMPLE20"})
+        self.t["marketing_arrivals"]("create", product_ids=[101], title="Holiday picks", subject="Picked for you",
+                                     headline="Gift ideas.", confirm=True)
+        self.client.call_method.assert_called_with(arrivals + "create_campaign",
+                                                   {"product_ids": [101], "title": "Holiday picks",
+                                                    "subject": "Picked for you", "headline": "Gift ideas."})
         self.t["marketing_arrivals"]("clear", confirm=True)
         self.client.call_method.assert_called_with(arrivals + "clear", {})
 
     def test_bad_arrivals_arguments_are_refused_before_any_call(self):
         for kwargs in ({"action": "create", "confirm": True}, {"action": "create", "product_ids": [], "confirm": True},
-                       {"action": "clear", "product_ids": [101], "confirm": True}):
+                       {"action": "clear", "product_ids": [101], "confirm": True},
+                       {"action": "clear", "title": "x", "confirm": True}):
             with self.assertRaises(ValueError, msg=str(kwargs)):
                 self.t["marketing_arrivals"](**kwargs)
         self.assertFalse(self.client.mock_calls)

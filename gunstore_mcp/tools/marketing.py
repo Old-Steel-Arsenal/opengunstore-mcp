@@ -271,21 +271,24 @@ def register_campaigns(mcp: Any) -> None:
     @mcp.tool()
     def marketing_arrivals(action: Literal["list", "recipients", "create", "clear"] = "list",
                            product_ids: list[int] | None = None, coupon: str | None = None,
+                           title: str | None = None, subject: str | None = None, headline: str | None = None,
                            confirm: bool = False) -> Any:
-        """New arrivals: the products the website listed that no new-arrivals email has announced yet, and the
-        draft campaign made from them. Nothing here sends email: a draft is previewed and sent with
+        """Featured products (the POS page, formerly New arrivals): the products the website listed that no
+        Featured products email has announced yet, and the draft campaign made from them. Nothing here sends email: a draft is previewed and sent with
         marketing_campaign.
 
         list: the waiting products as the website shows each right now ({id, state, name, price_label, image,
         url, listed_at, models, no_coupon}), picked (the ids offered for the next email, at most max),
         mode (Off, Dry run or Live), answered (false when the website did not answer), coupon / coupon_error
-        when a coupon is named, and cannot_send. Only state "listable" can be announced. Empty while the New
-        arrivals email is Off (Marketing Settings, Automatic emails). Read-only.
+        when a coupon is named, and cannot_send. Only state "listable" can be announced. Empty while the
+        Featured products email is Off (Marketing Settings, Automatic emails). Read-only.
         recipients: who an email of product_ids (omit for the offered picks) would reach now: the new-arrivals
-        list, plus the people watching a model among the products, who get a version with their model first.
-        Read-only.
+        list, plus the people watching a model among the products, who get a version with their model first;
+        defaults: {title, subject, headline} that create uses for each left out. Read-only.
         create: make a draft campaign announcing product_ids (1 to 8 listable ids from list), with coupon (a
-        coupon code of the website) when given. Returns {campaign, status, mode}. Then marketing_campaign
+        coupon code of the website) when given; title (the campaign's name), subject (the mail's subject) and
+        headline (the big line at the top of the mail) each default when left out. The model alert version
+        keeps its own subject. Returns {campaign, status, mode}. Then marketing_campaign
         preview and send: it is sent now, never scheduled, and the send is refused if a product was sold or
         changed on the website since. In Dry run the draft cannot be sent. Requires confirm=true.
         clear: take every waiting product off the list so no email announces it (the products stay on the
@@ -297,12 +300,14 @@ def register_campaigns(mcp: Any) -> None:
             return client.get_method(_ARRIVALS_API + "recipients", _given(product_ids=product_ids or None))
         if action == "create" and not product_ids:
             raise ValueError("create needs product_ids: 1 to 8 ids from marketing_arrivals list.")
-        if action == "clear" and (product_ids or coupon):
-            raise ValueError("clear takes no product_ids or coupon: it clears the whole list.")
+        if action == "clear" and (product_ids or coupon or title or subject or headline):
+            raise ValueError("clear takes no product_ids, coupon, title, subject or headline: it clears the whole list.")
         require_confirm(f"marketing_arrivals {action}", confirm)
         if action == "clear":
             return client.call_method(_ARRIVALS_API + "clear", {})
-        return client.call_method(_ARRIVALS_API + "create_campaign", _given(product_ids=product_ids, coupon=coupon))
+        return client.call_method(_ARRIVALS_API + "create_campaign", _given(product_ids=product_ids, coupon=coupon,
+                                                                                  title=title, subject=subject,
+                                                                                  headline=headline))
 
     @mcp.tool()
     def marketing_import(contacts: list[dict[str, Any] | str], tags: list[str] | None = None,

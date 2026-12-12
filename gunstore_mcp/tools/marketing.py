@@ -269,42 +269,39 @@ def register_campaigns(mcp: Any) -> None:
         return client.call_method(_CAMPAIGN_API + _CAMPAIGN_POSTS[action], {"campaign": campaign})
 
     @mcp.tool()
-    def marketing_arrivals(action: Literal["list", "recipients", "create", "clear"] = "list",
+    def marketing_arrivals(action: Literal["list", "recipients", "create"] = "list",
+                           query: str | None = None, page: int | None = None,
                            product_ids: list[int] | None = None, coupon: str | None = None,
                            title: str | None = None, subject: str | None = None, headline: str | None = None,
                            confirm: bool = False) -> Any:
-        """Featured products (the POS page, formerly New arrivals): the products the website listed that no
-        Featured products email has announced yet, and the draft campaign made from them. Nothing here sends email: a draft is previewed and sent with
+        """Featured products (the POS page, formerly New arrivals): the website's products an email can feature,
+        and the draft campaign made from them. Nothing here sends email: a draft is previewed and sent with
         marketing_campaign.
 
-        list: the waiting products as the website shows each right now ({id, state, name, price_label, image,
-        url, listed_at, models, no_coupon}), picked (the ids offered for the next email, at most max),
-        mode (Off, Dry run or Live), answered (false when the website did not answer), coupon / coupon_error
-        when a coupon is named, and cannot_send. Only state "listable" can be announced. Empty while the
-        Featured products email is Off (Marketing Settings, Automatic emails). Read-only.
-        recipients: who an email of product_ids (omit for the offered picks) would reach now: the new-arrivals
-        list, plus the people watching a model among the products, who get a version with their model first;
-        defaults: {title, subject, headline} that create uses for each left out. Read-only.
-        create: make a draft campaign announcing product_ids (1 to 8 listable ids from list), with coupon (a
-        coupon code of the website) when given; title (the campaign's name), subject (the mail's subject) and
-        headline (the big line at the top of the mail) each default when left out. The model alert version
-        keeps its own subject. Returns {campaign, status, mode}. Then marketing_campaign
+        list: one page (24) of the products the website could show in the email (published, not sold out, not
+        drop-ship), newest first; query searches name or SKU, page goes on (more: true when there is a next).
+        Each is {id, name, price_label, image, url, models, featured_at, featured_in, no_coupon}: price_label is
+        what the website shows (its MAP text when the price is hidden), featured_at / featured_in when and by
+        which campaign it was last featured (null: never). Also mode (Off, Dry run or Live), answered /
+        website_error, coupon / coupon_error when a coupon is named, and cannot_send. Empty while the Featured
+        products email is Off (Marketing Settings, Automatic emails). Read-only.
+        recipients: who an email of product_ids (ids seen in list) would reach now: the new-arrivals list, plus
+        the people watching a model among the products, who get a version with their model first; defaults:
+        {title, subject, headline} that create uses for each left out. Read-only.
+        create: make a draft campaign featuring product_ids (1 to 8 ids from list; a product may be featured
+        again), with coupon (a coupon code of the website) when given; title (the campaign's name), subject
+        (the mail's subject) and headline (the big line at the top of the mail) each default when left out. The
+        model alert version keeps its own subject. Returns {campaign, status, mode}. Then marketing_campaign
         preview and send: it is sent now, never scheduled, and the send is refused if a product was sold or
-        changed on the website since. In Dry run the draft cannot be sent. Requires confirm=true.
-        clear: take every waiting product off the list so no email announces it (the products stay on the
-        website). Needs a manager. Requires confirm=true."""
+        changed on the website since. In Dry run the draft cannot be sent. Requires confirm=true."""
         client = get_client()
         if action == "list":
-            return client.get_method(_ARRIVALS_API + "overview", _given(coupon=coupon))
+            return client.get_method(_ARRIVALS_API + "overview", _given(query=query or None, page=page, coupon=coupon))
         if action == "recipients":
             return client.get_method(_ARRIVALS_API + "recipients", _given(product_ids=product_ids or None))
-        if action == "create" and not product_ids:
+        if not product_ids:
             raise ValueError("create needs product_ids: 1 to 8 ids from marketing_arrivals list.")
-        if action == "clear" and (product_ids or coupon or title or subject or headline):
-            raise ValueError("clear takes no product_ids, coupon, title, subject or headline: it clears the whole list.")
         require_confirm(f"marketing_arrivals {action}", confirm)
-        if action == "clear":
-            return client.call_method(_ARRIVALS_API + "clear", {})
         return client.call_method(_ARRIVALS_API + "create_campaign", _given(product_ids=product_ids, coupon=coupon,
                                                                                   title=title, subject=subject,
                                                                                   headline=headline))

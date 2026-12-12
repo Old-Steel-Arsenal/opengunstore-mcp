@@ -299,6 +299,8 @@ def register_campaigns(mcp: Any) -> None:
             return client.get_method(_ARRIVALS_API + "overview", _given(query=query or None, page=page, coupon=coupon))
         if action == "recipients":
             return client.get_method(_ARRIVALS_API + "recipients", _given(product_ids=product_ids or None))
+        if action != "create":
+            raise ValueError(f"unknown action {action}: list, recipients or create.")
         if not product_ids:
             raise ValueError("create needs product_ids: 1 to 8 ids from marketing_arrivals list.")
         require_confirm(f"marketing_arrivals {action}", confirm)

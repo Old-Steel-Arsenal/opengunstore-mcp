@@ -75,7 +75,7 @@ Secrets stay in `.env` (loaded by the server), not in the agent config.
 
 > **Tool reference, organised by task (safety notes and alternatives included): [TOOLS.md](TOOLS.md)**
 
-207 tools total: 12 counter orders + 5 customers + 5 gunsmith/membership + 8 CRM + 13 marketing + 15 compliance/store-admin + 12 generic + 70 curated + 16 distributor + 7 CPA reports + 30 shop-floor + 7 HR + 7 Range; 192 register by default. Three opt-in sets are held back: the 4 distributor queue actions (`GUNSTORE_MCP_DISTRIBUTOR_ACTIONS=1`), the 4 GunBroker write actions (`GUNSTORE_MCP_GUNBROKER_ACTIONS=1`) and the 7 Range tools (`GUNSTORE_MCP_RANGE=1`, only for a store with the Range extension). None is registered otherwise — an absent tool cannot be talked into firing.
+208 tools total: 12 counter orders + 5 customers + 5 gunsmith/membership + 8 CRM + 14 marketing + 15 compliance/store-admin + 12 generic + 70 curated + 16 distributor + 7 CPA reports + 30 shop-floor + 7 HR + 7 Range; 193 register by default. Three opt-in sets are held back: the 4 distributor queue actions (`GUNSTORE_MCP_DISTRIBUTOR_ACTIONS=1`), the 4 GunBroker write actions (`GUNSTORE_MCP_GUNBROKER_ACTIONS=1`) and the 7 Range tools (`GUNSTORE_MCP_RANGE=1`, only for a store with the Range extension). None is registered otherwise — an absent tool cannot be talked into firing.
 
 **Modes**: `GUNSTORE_MCP_MODE=cpa` starts a read-only accountant surface —
 exactly 31 tools (the write surface is never registered), a per-name read-only
@@ -205,6 +205,7 @@ claude mcp add gunstore-pos-cpa --scope user \
 | `marketing_find` / `marketing_contact` | marketing contacts by email, name, tag, status or source / one contact with its tags, latest events and open reminders (read-only) |
 | `marketing_tags` | add and remove tags (`confirm`); sends nothing |
 | `marketing_consent` | `subscribe` records a consent given outside the website, `unsubscribe` stops marketing mail, `resubscribe` puts a suppressed contact back with a reason (manager) (`confirm`) |
+| `marketing_tag_manage` | rename, merge or delete a tag on every contact at once, and in the draft campaigns and custom emails that name it (manager, `confirm`) |
 | `marketing_contacts_bulk` | tag or unsubscribe up to 500 contacts at once, all or nothing (`confirm`) |
 | `marketing_requests` | back-in-stock and model-alert reminders: `list` (read), `close` (`confirm`) |
 | `marketing_template` | email templates: `list` / `get` / `preview` (read), `save` and `test` (`confirm`; a test goes only to the signed-in user's own address) |
@@ -318,7 +319,7 @@ so an assistant with two stores connected can check before it writes.
   `ffl_core/api/connector.py` and the Connector Audit Log doctype.
 - A user with **Restrict IP** set cannot use the connector: calls reach the POS from
   the connector (and ultimately from Claude's servers), never from the user's IP.
-- `cpa` mode keeps all three read-only layers. The full surface is **191 tools**
+- `cpa` mode keeps all three read-only layers. The full surface is **192 tools**
   remotely: `upload_attachment` reads a path on the *server* and is never registered
   there. The distributor queue actions never open remotely (the server refuses to start;
   `distributor_create_draft_order` is not one of them and is there);

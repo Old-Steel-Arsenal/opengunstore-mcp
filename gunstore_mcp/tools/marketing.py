@@ -2,7 +2,7 @@
 back-in-stock / model-alert reminder requests).
 
 Reads: ``marketing_find``, ``marketing_contact``, ``marketing_overview``, ``marketing_requests`` / ``marketing_template`` /
-``marketing_campaign`` / ``marketing_arrivals`` with the read actions. Writes need ``confirm=true``: ``marketing_tags``, ``marketing_consent``,
+``marketing_campaign`` / ``marketing_arrivals`` with the read actions. Writes need ``confirm=true``: ``marketing_tags``, ``marketing_tag_manage``, ``marketing_consent``,
 ``marketing_requests`` close, the writing actions of ``marketing_template`` / ``marketing_campaign``, and
 ``marketing_import`` once it is not a dry run. Every call goes through a POS endpoint
 (``ffl_core.api.marketing``, ``ffl_core.api.marketing_campaigns`` and ``ffl_core.api.marketing_arrivals``) that keeps the marketing rules server-side: consent
@@ -387,6 +387,28 @@ def register_admin(mcp: Any) -> None:
         if action == "tag":
             return get_client().call_method(_API + "tag_contacts", {"contacts": names, "add": add, "remove": remove})
         return get_client().call_method(_API + "unsubscribe_contacts", _given(contacts=names, reason=reason))
+
+    @mcp.tool()
+    def marketing_tag_manage(tag: str, to: str | None = None, confirm: bool = False) -> Any:
+        """Rename a tag, merge it into another, or delete it, on every marketing contact at once (a manager).
+        Returns {tag, to, contacts, campaigns, custom_emails}. Sends nothing. Requires confirm=true.
+
+        With to: every contact tagged tag gets to instead (a merge when some have to already); draft
+        campaigns and custom automatic emails that name tag are changed to name to. Without to: tag comes off
+        every contact. Refused, with nothing changed: while a scheduled, sending or paused campaign names
+        tag; a merge that would leave a campaign or custom email including and excluding to; a delete while
+        a draft campaign or custom email names tag. The tags the POS reads by name (new-arrivals,
+        back-in-stock, in-store, welcomed) cannot be renamed or deleted; another tag can be merged into one,
+        except welcomed."""
+        if to is not None and not to.strip():
+            raise ValueError("to is the new name: leave it out to delete the tag.")
+        tag, to = (tag or "").strip(), to.strip() if to else None
+        if not tag:
+            raise ValueError("Name the tag.")
+        if tag == to:
+            raise ValueError("to must be another name.")
+        require_confirm(f"marketing_tag_manage {tag} -> {to or '(delete)'}", confirm)
+        return get_client().call_method(_API + "manage_tag", _given(tag=tag, to=to))
 
     @mcp.tool()
     def marketing_settings(action: Literal["get", "save", "test_email"] = "get", values: dict | None = None,

@@ -34,11 +34,12 @@ class MarketingTools(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def test_the_thirteen_tools_and_none_on_the_read_only_surface(self):
+    def test_the_fourteen_tools_and_none_on_the_read_only_surface(self):
         self.assertEqual(set(self.t), {"marketing_find", "marketing_contact", "marketing_tags", "marketing_consent",
                                        "marketing_requests", "marketing_template", "marketing_campaign",
                                        "marketing_import", "marketing_overview", "marketing_arrivals",
-                                       "marketing_contacts_bulk", "marketing_settings", "marketing_automation"})
+                                       "marketing_contacts_bulk", "marketing_settings", "marketing_automation",
+                                       "marketing_tag_manage"})
         self.assertFalse(set(self.t) & set(modes.CPA_TOOL_NAMES))
 
     def test_every_write_needs_confirm(self):
@@ -86,6 +87,18 @@ class MarketingTools(unittest.TestCase):
             with self.assertRaises(ValueError, msg=f"{tool} {kwargs}"):
                 self.t[tool](**kwargs)
         self.assertFalse(self.client.mock_calls)
+
+    def test_tag_manage_renames_or_deletes_through_the_endpoint_with_confirm(self):
+        with self.assertRaises(WriteRefused):
+            self.t["marketing_tag_manage"]("old-tag", to="new-tag")
+        for kwargs in ({"tag": " "}, {"tag": "same", "to": "same"}, {"tag": "old-tag", "to": " "}):
+            with self.assertRaises(ValueError):
+                self.t["marketing_tag_manage"](confirm=True, **kwargs)
+        self.assertFalse(self.client.mock_calls)
+        self.t["marketing_tag_manage"](" old-tag ", to=" new-tag ", confirm=True)
+        self.client.call_method.assert_called_with(API + "manage_tag", {"tag": "old-tag", "to": "new-tag"})
+        self.t["marketing_tag_manage"]("old-tag", confirm=True)
+        self.client.call_method.assert_called_with(API + "manage_tag", {"tag": "old-tag"})
 
     # ── bulk, resubscribe, settings and automatic emails ─────────────────────────────────────────────────
 
@@ -367,3 +380,4 @@ class TestListArgumentsOnGet(unittest.TestCase):
         self.assertEqual(list(query), ["product_ids"])
         self.assertEqual(len(query["product_ids"]), 1)
         self.assertEqual(json.loads(query["product_ids"][0]), [101, 102])
+

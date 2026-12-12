@@ -320,7 +320,7 @@ The store's own marketing list in the POS: contacts, their consent, tags and the
 for, plus email templates and campaigns. Every call goes through a POS endpoint that keeps the marketing rules; only
 `marketing_campaign` `send`, `schedule` and `resume` email customers. A store
 with marketing switched off (Marketing Settings › Enabled) refuses every call and says so. A user whose
-only POS role is Marketing User can sign in to the full connector and use these thirteen; the POS refuses the
+only POS role is Marketing User can sign in to the full connector and use these fourteen; the POS refuses the
 rest for them (saving or testing a template; sending, scheduling, resuming, cancelling a campaign or taking it back to a draft; clearing New arrivals; importing; resubscribing: each needs a Marketing Manager; Marketing Settings and automatic emails need a System Manager). Full surface only.
 
 | Task | Tool | Confirm | Notes |
@@ -329,6 +329,7 @@ rest for them (saving or testing a template; sending, scheduling, resuming, canc
 | One contact in full | `marketing_contact` | no | The record, tags, whether it is suppressed, the latest events and the Open reminders |
 | Tag a contact | `marketing_tags` | yes | `add` and `remove` lists. A tag is lowercase letters, digits and dashes; anything else is refused |
 | Record or withdraw consent | `marketing_consent` | yes | `subscribe` (needs `channel`) moves only Not Subscribed to Subscribed; unsubscribed, bounced or complained contacts are refused. `unsubscribe` (Marketing User or a manager) honours an opt-out; `note` is the reason. `resubscribe` (a manager, `note` required) puts a suppressed contact back |
+| Rename, merge or delete a tag | `marketing_tag_manage` | yes | A manager. `to` renames `tag` on every contact (a merge when `to` is a tag already) and in draft campaigns and custom automatic emails; no `to` deletes it. Refused while a scheduled, sending or paused campaign names `tag`, for a merge that would include and exclude the same tag, and for a delete while a draft or custom email names it. `new-arrivals`, `back-in-stock`, `in-store` and `welcomed` cannot be renamed or deleted; nothing merges into `welcomed` |
 | Tag or unsubscribe many contacts | `marketing_contacts_bulk` | yes | Up to 500 emails, all or nothing. `tag` takes `add` / `remove`; `unsubscribe` takes an optional `reason` |
 | Reminder requests | `marketing_requests` | close | `list` reads Open requests by default (`status="all"` for every one), by kind, contact or item. `close` stops an Open request; it is never notified |
 | Email templates | `marketing_template` | save, test | `list` / `get` / `preview` read (`preview` renders unsaved text and returns `problems`, what `save` would refuse). `save` creates or changes a template; omitted parts stay, `preheader=""` clears. `test` queues the template to the signed-in user's own address only |
@@ -510,7 +511,7 @@ present `unit_landed` as a landed cost, and do not multiply it by quantity as th
 ## 10. CPA mode (read-only accountant surface) and the report kit
 
 **Mode switch.** Set `GUNSTORE_MCP_MODE=cpa` at startup. The default `full` mode offers all
-207 tools, of which 192 register by default (the 4 distributor queue actions, the 4
+208 tools, of which 193 register by default (the 4 distributor queue actions, the 4
 GunBroker write actions and the 7 Range tools need explicit opt-in); the behaviour of `full` is unchanged. An
 unknown value refuses to start rather than silently degrading to a writable surface. In cpa
 mode the **write surface does not exist in the tool list**; it is not "present but
@@ -541,7 +542,7 @@ own POS roles.** Only tokens issued to Claude connectors (dynamically registered
 are accepted, and every call is written to the POS Connector Audit Log permanently (who,
 which connector, which tool, which arguments with secrets masked, success or failure; if the row
 cannot be written the tool does not run). The three cpa layers apply unchanged. The full
-surface is 191 tools remotely (`upload_attachment` reads a path on the server and is never
+surface is 192 tools remotely (`upload_attachment` reads a path on the server and is never
 registered remotely). The distributor queue actions never open remotely; `distributor_create_draft_order` does. The four GunBroker
 write actions open on the full connector only, where the POS deployment sets the switch
 from that store's own GunBroker setting. See the README, "Remote connector".
@@ -641,4 +642,4 @@ turn on Skills over MCP in the organization's connector settings first (Team pla
 
 ---
 
-*Total tools: 207 (12 generic + 70 dedicated + 16 distributor + 7 report tools + 7 Range tools + 12 counter-order tools + 5 customer tools + 5 gunsmith/membership tools + 8 CRM tools + 13 marketing tools + 15 compliance and store-admin tools + 7 HR tools + 30 shop-floor). 192 register by default: the 4 distributor queue actions need `GUNSTORE_MCP_DISTRIBUTOR_ACTIONS=1`, the 4 GunBroker write actions need `GUNSTORE_MCP_GUNBROKER_ACTIONS=1` and the 7 Range tools need `GUNSTORE_MCP_RANGE=1`. `GUNSTORE_MCP_MODE=cpa` registers exactly 31 of them. Matches version v0.19.0; the README and the source in `gunstore_mcp/tools/` are authoritative for behaviour.*
+*Total tools: 208 (12 generic + 70 dedicated + 16 distributor + 7 report tools + 7 Range tools + 12 counter-order tools + 5 customer tools + 5 gunsmith/membership tools + 8 CRM tools + 14 marketing tools + 15 compliance and store-admin tools + 7 HR tools + 30 shop-floor). 193 register by default: the 4 distributor queue actions need `GUNSTORE_MCP_DISTRIBUTOR_ACTIONS=1`, the 4 GunBroker write actions need `GUNSTORE_MCP_GUNBROKER_ACTIONS=1` and the 7 Range tools need `GUNSTORE_MCP_RANGE=1`. `GUNSTORE_MCP_MODE=cpa` registers exactly 31 of them. Matches version v0.19.0; the README and the source in `gunstore_mcp/tools/` are authoritative for behaviour.*

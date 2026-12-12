@@ -332,30 +332,35 @@ class CampaignTools(unittest.TestCase):
         self.client.get_method.assert_called_with(arrivals + "overview", {})
         self.t["marketing_arrivals"]("list", coupon="EXAMPLE20")
         self.client.get_method.assert_called_with(arrivals + "overview", {"coupon": "EXAMPLE20"})
+        self.t["marketing_arrivals"]("list", query="mosin", page=2)
+        self.client.get_method.assert_called_with(arrivals + "overview", {"query": "mosin", "page": 2})
+        self.t["marketing_arrivals"]("list", query="")
+        self.client.get_method.assert_called_with(arrivals + "overview", {})
+        self.t["marketing_arrivals"]("list", dropship=True)
+        self.client.get_method.assert_called_with(arrivals + "overview", {"dropship": 1})
         self.t["marketing_arrivals"]("recipients", product_ids=[101, 102])
         self.client.get_method.assert_called_with(arrivals + "recipients", {"product_ids": [101, 102]})
-        # No products named is the offered picks, however it is said.
+        # No products named is none, however it is said.
         self.t["marketing_arrivals"]("recipients", product_ids=[])
         self.client.get_method.assert_called_with(arrivals + "recipients", {})
-        for kwargs in ({"action": "create", "product_ids": [101]}, {"action": "clear"}):
+        for kwargs in ({"action": "create", "product_ids": [101]},):
             with self.assertRaises(WriteRefused):
                 self.t["marketing_arrivals"](**kwargs)
         self.assertFalse(self.client.call_method.called)
         self.t["marketing_arrivals"]("create", product_ids=[101, 102], coupon="EXAMPLE20", confirm=True)
         self.client.call_method.assert_called_with(arrivals + "create_campaign",
                                                    {"product_ids": [101, 102], "coupon": "EXAMPLE20"})
+        self.t["marketing_arrivals"]("create", product_ids=[101], dropship=True, confirm=True)
+        self.client.call_method.assert_called_with(arrivals + "create_campaign", {"product_ids": [101], "dropship": 1})
         self.t["marketing_arrivals"]("create", product_ids=[101], title="Holiday picks", subject="Picked for you",
                                      headline="Gift ideas.", confirm=True)
         self.client.call_method.assert_called_with(arrivals + "create_campaign",
                                                    {"product_ids": [101], "title": "Holiday picks",
                                                     "subject": "Picked for you", "headline": "Gift ideas."})
-        self.t["marketing_arrivals"]("clear", confirm=True)
-        self.client.call_method.assert_called_with(arrivals + "clear", {})
 
     def test_bad_arrivals_arguments_are_refused_before_any_call(self):
         for kwargs in ({"action": "create", "confirm": True}, {"action": "create", "product_ids": [], "confirm": True},
-                       {"action": "clear", "product_ids": [101], "confirm": True},
-                       {"action": "clear", "title": "x", "confirm": True}):
+                       {"action": "clear", "confirm": True}):
             with self.assertRaises(ValueError, msg=str(kwargs)):
                 self.t["marketing_arrivals"](**kwargs)
         self.assertFalse(self.client.mock_calls)

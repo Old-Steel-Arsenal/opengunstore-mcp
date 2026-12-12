@@ -273,13 +273,14 @@ def register_campaigns(mcp: Any) -> None:
                            query: str | None = None, page: int | None = None,
                            product_ids: list[int] | None = None, coupon: str | None = None,
                            title: str | None = None, subject: str | None = None, headline: str | None = None,
-                           confirm: bool = False) -> Any:
+                           dropship: bool = False, confirm: bool = False) -> Any:
         """Featured products (the POS page, formerly New arrivals): the website's products an email can feature,
         and the draft campaign made from them. Nothing here sends email: a draft is previewed and sent with
         marketing_campaign.
 
         list: one page (24) of the products the website could show in the email (published, not sold out, not
-        drop-ship), newest first; query searches name or SKU, page goes on (more: true when there is a next).
+        drop-ship unless dropship=true), newest first; query searches name or SKU, page goes on (more: true
+        when there is a next).
         Each is {id, name, price_label, image, url, models, featured_at, featured_in, no_coupon}: price_label is
         what the website shows (its MAP text when the price is hidden), featured_at / featured_in when and by
         which campaign it was last featured (null: never). Also mode (Off, Dry run or Live), answered /
@@ -289,14 +290,15 @@ def register_campaigns(mcp: Any) -> None:
         the people watching a model among the products, who get a version with their model first; defaults:
         {title, subject, headline} that create uses for each left out. Read-only.
         create: make a draft campaign featuring product_ids (1 to 8 ids from list; a product may be featured
-        again), with coupon (a coupon code of the website) when given; title (the campaign's name), subject
+        again; pass dropship=true when any is a drop-ship listing), with coupon (a coupon code of the website) when given; title (the campaign's name), subject
         (the mail's subject) and headline (the big line at the top of the mail) each default when left out. The
         model alert version keeps its own subject. Returns {campaign, status, mode}. Then marketing_campaign
         preview and send: it is sent now, never scheduled, and the send is refused if a product was sold or
         changed on the website since. In Dry run the draft cannot be sent. Requires confirm=true."""
         client = get_client()
         if action == "list":
-            return client.get_method(_ARRIVALS_API + "overview", _given(query=query or None, page=page, coupon=coupon))
+            return client.get_method(_ARRIVALS_API + "overview", _given(query=query or None, page=page, coupon=coupon,
+                                                                       dropship=1 if dropship else None))
         if action == "recipients":
             return client.get_method(_ARRIVALS_API + "recipients", _given(product_ids=product_ids or None))
         if action != "create":
@@ -306,7 +308,8 @@ def register_campaigns(mcp: Any) -> None:
         require_confirm(f"marketing_arrivals {action}", confirm)
         return client.call_method(_ARRIVALS_API + "create_campaign", _given(product_ids=product_ids, coupon=coupon,
                                                                                   title=title, subject=subject,
-                                                                                  headline=headline))
+                                                                                  headline=headline,
+                                                                                  dropship=1 if dropship else None))
 
     @mcp.tool()
     def marketing_import(contacts: list[dict[str, Any] | str], tags: list[str] | None = None,

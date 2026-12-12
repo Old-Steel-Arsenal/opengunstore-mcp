@@ -336,6 +336,8 @@ class CampaignTools(unittest.TestCase):
         self.client.get_method.assert_called_with(arrivals + "overview", {"query": "mosin", "page": 2})
         self.t["marketing_arrivals"]("list", query="")
         self.client.get_method.assert_called_with(arrivals + "overview", {})
+        self.t["marketing_arrivals"]("list", dropship=True)
+        self.client.get_method.assert_called_with(arrivals + "overview", {"dropship": 1})
         self.t["marketing_arrivals"]("recipients", product_ids=[101, 102])
         self.client.get_method.assert_called_with(arrivals + "recipients", {"product_ids": [101, 102]})
         # No products named is none, however it is said.
@@ -348,6 +350,8 @@ class CampaignTools(unittest.TestCase):
         self.t["marketing_arrivals"]("create", product_ids=[101, 102], coupon="EXAMPLE20", confirm=True)
         self.client.call_method.assert_called_with(arrivals + "create_campaign",
                                                    {"product_ids": [101, 102], "coupon": "EXAMPLE20"})
+        self.t["marketing_arrivals"]("create", product_ids=[101], dropship=True, confirm=True)
+        self.client.call_method.assert_called_with(arrivals + "create_campaign", {"product_ids": [101], "dropship": 1})
         self.t["marketing_arrivals"]("create", product_ids=[101], title="Holiday picks", subject="Picked for you",
                                      headline="Gift ideas.", confirm=True)
         self.client.call_method.assert_called_with(arrivals + "create_campaign",

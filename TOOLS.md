@@ -305,7 +305,7 @@ POS answers those steps with its own "method not found" error.
 
 | Task | Tool | Confirm | Notes |
 |---|---|---|---|
-| Find conversations (deals) or unsorted (leads) | `crm_find` | no | By email, part of a name, status (`Done` = closed), owner, `unclaimed=true` (nobody owns it), or `waiting_for_reply`. `unclaimed=true, waiting_for_reply=true` is the Inbox. Leads leave out other mail; `other_mail=true` searches every lead, other mail included (`status="Other mail"` for other mail only). `sell_requests=true` keeps the deals that are guns offered to the store, with the gun, the offer and `sell_state` (no offer, offered, waiting for the gun, received) |
+| Find conversations (deals) or unsorted (leads) | `crm_find` | no | By email, part of a name, status (`Done` = closed), owner, `unclaimed=true` (nobody owns it), or `waiting_for_reply`. `unclaimed=true, waiting_for_reply=true` is the Inbox. `unassigned=true` (deals only) keeps the open conversations (not Done, Won or Lost) nobody is assigned to, an owner or not: the check for unassigned mail, never a lead search. Leads leave out other mail; `other_mail=true` searches every lead, other mail included (`status="Other mail"` for other mail only). `sell_requests=true` keeps the deals that are guns offered to the store, with the gun, the offer and `sell_state` (no offer, offered, waiting for the gun, received) |
 | One deal in full | `crm_deal` | no | The record, notes, open tasks and the customer card. The card needs *Link deals to POS orders* on, and never holds an ID, a date of birth or a 4473 |
 | Convert a lead, close a conversation, change a status or owner | `crm_lead_action` | yes | `close` (a deal) is the deal page's Close: stage Done, its tasks closed; the customer's next mail opens it again; refused on Won or Lost. A lead moved off Other mail becomes an ordinary lead. A deal is normally Won by its invoice. `set_owner` also assigns the record to the new owner, who is notified |
 | Add a note or a task | `crm_note_task` | yes | Sends nothing to the customer |
@@ -616,6 +616,7 @@ checked: read a skill against the tool's docstring when changing either.
 
 | Skill | Covers |
 |---|---|
+| `find-unassigned-mail` | Open conversations nobody is assigned to; why a lead search reports every customer as unassigned |
 | `receive-goods` | Which receiving route to use, checks before booking, paying a private seller |
 | `ship-firearm-order` | Pending Order queue: payment, FFL check, dispose, shipment; web orders; cancelling |
 | `counter-firearm-sale` | Register ticket, 4473 in FastBound, payment and submit, unsticking a 4473 |

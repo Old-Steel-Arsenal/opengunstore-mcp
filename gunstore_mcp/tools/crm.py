@@ -4,7 +4,8 @@ from a deal, the want list, sell requests (guns offered to the store) and guns h
 Staff see a deal as a *conversation* and a lead as *unsorted*: every customer's mail lands on a deal,
 and a lead only holds mail not sorted yet and other mail. A conversation staff closed is in the stage
 Done; the customer's next mail opens it again with its owner. The Inbox is the deals nobody owns that
-wait for a reply (``crm_find`` unclaimed=true, waiting_for_reply=true).
+wait for a reply (``crm_find`` unclaimed=true, waiting_for_reply=true). Who is assigned is kept on the deal:
+a lead converted to a deal keeps no owner, so "unassigned mail" is ``crm_find`` unassigned=true, never a lead search.
 
 Reads: ``crm_find``, ``crm_deal``, ``crm_want`` with action="list", ``crm_sell_request`` card and intake,
 ``crm_deal_hold`` list. Writes need ``confirm=true``: ``crm_lead_action``, ``crm_note_task``,
@@ -27,6 +28,7 @@ LEAD, DEAL, NOTE, TASK, WANT = "CRM Lead", "CRM Deal", "FCRM Note", "CRM Task", 
 DOCTYPE = {"lead": LEAD, "deal": DEAL}
 OWNER = {LEAD: "lead_owner", DEAL: "deal_owner"}
 OTHER_MAIL = "Other mail"
+CLOSED_STAGES = ["Done", "Won", "Lost"]
 _API = "ffl_core.api.crm."
 _CONVERT = "crm.fcrm.doctype.crm_lead.crm_lead.convert_to_deal"
 _FIELDS = {LEAD: ["name", "lead_name", "email", "mobile_no", "status", "lead_owner", "communication_status",
@@ -63,11 +65,13 @@ def register(mcp: Any) -> None:
     def crm_find(kind: Literal["lead", "deal"] = "deal", email: str | None = None, name: str | None = None,
                  status: str | None = None, owner: str | None = None, waiting_for_reply: bool = False,
                  other_mail: bool = False, sell_requests: bool = False, unclaimed: bool = False,
-                 limit: int = 20) -> Any:
+                 unassigned: bool = False, limit: int = 20) -> Any:
         """Find CRM deals (conversations) or leads (unsorted), newest activity first, by email, name,
         status, owner, unclaimed or waiting for a reply. Read-only.
 
         status "Done" is a closed conversation. unclaimed=true keeps those nobody owns;
+        unassigned=true keeps the open conversations (not Done, Won or Lost) nobody is assigned to, an owner
+        or not: the ones no one is working on. A lead never carries the assignment, so it is deals only;
         waiting_for_reply keeps those whose last mail came from the customer (both: the Inbox). Leads leave out
         other mail (senders who are not customers); other_mail=true searches every lead, other mail
         included (status="Other mail" for other mail only). sell_requests=true keeps the
@@ -85,8 +89,15 @@ def register(mcp: Any) -> None:
             filters.append([doctype, "status", "=", status])
         if owner and unclaimed:
             raise ValueError("owner and unclaimed=true do not go together.")
+        if unassigned and doctype != DEAL:
+            raise ValueError("Assignments are on conversations, not leads: use kind='deal'.")
         if owner:
             filters.append([doctype, OWNER[doctype], "=", owner])
+        if unassigned:
+            # _assign is a JSON list of users, NULL or "" when nobody is; Frappe reads NULL as "" here.
+            filters.append([doctype, "_assign", "not like", "%@%"])
+            if not status:
+                filters.append([doctype, "status", "not in", CLOSED_STAGES])
         if unclaimed:
             filters.append([doctype, OWNER[doctype], "is", "not set"])
         if waiting_for_reply:

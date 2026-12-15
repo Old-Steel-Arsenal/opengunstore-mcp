@@ -72,6 +72,14 @@ class CRMTools(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.t["crm_find"](unclaimed=True, owner="u@x.com")
 
+    def test_find_unassigned_conversations(self):
+        self.t["crm_find"](unassigned=True, waiting_for_reply=True)
+        self.assertEqual(self.client.list_documents.call_args.kwargs["filters"],
+                         [[crm.DEAL, "_assign", "not like", "%@%"], [crm.DEAL, "status", "not in", crm.CLOSED_STAGES],
+                          [crm.DEAL, "communication_status", "=", "Open"]])
+        with self.assertRaises(ValueError):
+            self.t["crm_find"](kind="lead", unassigned=True)
+
     def test_close_a_conversation(self):
         self.t["crm_lead_action"](action="close", kind="deal", name="D", confirm=True)
         self.client.call_method.assert_called_with(crm._API + "close_deal", {"deal": "D"})

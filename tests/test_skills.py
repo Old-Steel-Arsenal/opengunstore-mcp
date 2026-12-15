@@ -14,7 +14,7 @@ SKILLS = skills.load()
 # Backticked words in a skill that are neither a tool nor a tool's parameter: values
 # and fields of what the tools return.
 NOT_ARGUMENTS = {"ad.records", "next_step", "state", "completed", "repaired_from_ledger",
-                 "fb_unreachable", "expected", "first_count", "needs_reason",
+                 "fb_unreachable", "expected", "first_count", "needs_reason", "deal_owner",
                  # keys inside receive_goods' payload
                  "acquisition_source", "seller_payment_method", "seller_payment_reference"}
 _NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")

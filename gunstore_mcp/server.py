@@ -314,6 +314,8 @@ def build() -> GunstoreMCP:
     mcp = GunstoreMCP(SERVER_NAMES[mode], instructions=_instructions(mode), version=__version__,
                       extensions=extensions, **server_kwargs)
     mcp.app_kwargs = app_kwargs
+    if extensions:
+        skills.register(mcp)
     if mode == WEB_MODE:
         from . import web
         web.register(mcp)

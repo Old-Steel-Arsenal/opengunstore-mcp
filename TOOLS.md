@@ -608,11 +608,18 @@ the arguments that schema lists (paging is usually `page` / `per_page`).
 
 The full connector also serves skills (extension `io.modelcontextprotocol/skills`): short
 walk-throughs of a POS workflow, which a client loads only when a task needs one. They live
-in `gunstore_mcp/skill_files/<name>/SKILL.md`, ship with the server and are the same on
-every store, so nothing store-specific goes in them. `tests/test_skills.py` fails when a
-skill names a tool the full connector does not have, or writes `tool(arg, ...)` with an
-argument that tool does not take. Keys inside an argument's value and prose are not
-checked: read a skill against the tool's docstring when changing either.
+in the POS, not here: each app (core or an extension) ships its own in
+`apps/<app>/connector_skills/<name>/SKILL.md`, and the connector serves the skills of the
+apps installed and switched on in that store (`ffl_core.api.connector_skills`), as the
+signed-in user, under `skill://<app>/<name>/SKILL.md`. A skill changes with a POS release,
+not a connector release. The POS repo is public, so nothing store-specific goes in them.
+`tests/test_skills.py` reads a POS checkout's skills (`OPENGUNSTORE_SKILL_DIRS`, else the
+sibling `../gunstore-pos`) and fails when one names a tool the full connector does not have,
+or writes `tool(arg, ...)` with an argument that tool does not take; an extension repo runs
+it with the variable pointing at its own folder. Keys inside an argument's value and prose
+are not checked: read a skill against the tool's docstring when changing either.
+
+The core skills (`ffl_core`):
 
 | Skill | Covers |
 |---|---|

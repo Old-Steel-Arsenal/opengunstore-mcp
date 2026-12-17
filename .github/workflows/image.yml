@@ -20,8 +20,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+      # The workflow skills live in the POS; tests/test_skills.py checks them against the tools.
+      - uses: actions/checkout@v4
+        with:
+          repository: Old-Steel-Arsenal/opengunstore
+          ref: develop
+          path: opengunstore
+          sparse-checkout: apps
       - name: Tests
-        run: uv run --with pytest --with httpx pytest -q
+        run: |
+          OPENGUNSTORE_SKILL_DIRS=$(ls -d opengunstore/apps/*/connector_skills | paste -sd: -) \
+            uv run --with pytest --with httpx pytest -q tests
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:

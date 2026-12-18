@@ -53,8 +53,12 @@ logger = logging.getLogger(__name__)
 
 # The one question a confirmation round asks, and the form it is asked with.
 CONFIRM_KEY = "confirm"
-_CONFIRM_SCHEMA = {"type": "object", "required": [CONFIRM_KEY],
-                   "properties": {CONFIRM_KEY: {"type": "boolean", "title": "Confirm"}}}
+# Not `required`, ticked by default: Claude does not treat a required boolean the same
+# way on every surface, and an unticked box can come back false on Submit. The yes is
+# the Submit (accept); only an explicit false (the box unticked) takes it back.
+_CONFIRM_SCHEMA = {"type": "object",
+                   "properties": {CONFIRM_KEY: {"type": "boolean", "title": "Confirm",
+                                                "default": True}}}
 
 
 def _can_ask(context) -> bool:
@@ -80,8 +84,18 @@ def _field(obj, name: str):
     return obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
 
 
-def _accepted(answer) -> bool:
-    return _field(answer, "action") == "accept" and (_field(answer, "content") or {}).get(CONFIRM_KEY) is True
+def _refusal(answer) -> str | None:
+    """None when the user said yes; otherwise how they did not, for the caller."""
+    action = _field(answer, "action")
+    ticked = (_field(answer, "content") or {}).get(CONFIRM_KEY)
+    logger.info("Confirmation answer: action=%r confirm=%r", action, ticked)
+    if action == "accept":
+        return None if ticked is not False else "the Confirm box was unticked"
+    if action == "decline":
+        return "the user declined"
+    if action == "cancel":
+        return "the request was closed or timed out before an answer"
+    return "no answer came back"
 
 
 class GunstoreMCP(MCPServer):
@@ -116,9 +130,10 @@ class GunstoreMCP(MCPServer):
                 raise ToolError(f"Error executing tool {name}: the confirmation state is not "
                                 "valid. Call the tool again.")
             confirmed = [str(a) for a in state["actions"]]
-            if not _accepted((context.input_responses or {}).get(CONFIRM_KEY)):
+            refusal = _refusal((context.input_responses or {}).get(CONFIRM_KEY))
+            if refusal:
                 raise ToolError(f"Error executing tool {name}: not done — the user did not "
-                                f"confirm '{confirmed[-1]}'.")
+                                f"confirm '{confirmed[-1]}' ({refusal}).")
         tokens = (safety.asking_user.set(asking), safety.user_confirmed.set(frozenset(confirmed)))
         try:
             return await super().call_tool(name, arguments, context)

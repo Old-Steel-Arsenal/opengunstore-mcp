@@ -67,12 +67,28 @@ class ElicitedConfirm(unittest.TestCase):
         self.assertEqual(len(asked), 1)
 
     def test_cancel_or_an_unticked_box_is_not_a_yes(self):
-        for cb, _ in (_answer(action="cancel"), _answer(confirm=False)):
+        for cb, why in ((_answer(action="cancel")[0], "closed or timed out"),
+                        (_answer(confirm=False)[0], "unticked")):
             calls = []
             err, text = _call(_server(calls), "write", {"x": "a"}, callback=cb)
             self.assertTrue(err)
             self.assertIn("did not confirm", text)
+            self.assertIn(why, text)
             self.assertEqual(calls, [])
+
+    def test_submit_without_the_box_in_the_answer_is_a_yes(self):
+        """Claude can leave a field out of content; the Submit itself is the yes."""
+        asked = []
+
+        async def cb(context, params):
+            asked.append(params.requested_schema)
+            return ElicitResult(action="accept", content={})
+
+        calls = []
+        self.assertEqual(_call(_server(calls), "write", {"x": "a"}, callback=cb), (False, "done"))
+        self.assertEqual(calls, ["a"])
+        self.assertNotIn("required", asked[0])
+        self.assertIs(asked[0]["properties"]["confirm"]["default"], True)
 
     def test_each_confirmation_point_is_asked_once(self):
         calls = []

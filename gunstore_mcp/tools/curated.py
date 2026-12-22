@@ -67,6 +67,18 @@ _QUEUED_NOTE = (
 )
 
 
+def _receive_action(payload: Any) -> str:
+    """What a receive_goods payload books, for the confirmation. Counts only: the text
+    is logged, so no names or serials. A malformed payload counts as 0 rather than
+    failing here, so the POS answers with its own validation error."""
+    lines = payload.get("items") if isinstance(payload, dict) else None
+    lines = lines if isinstance(lines, list) else []
+    serials = [line.get("serials") for line in lines if isinstance(line, dict)]
+    guns = sum(1 for group in serials if isinstance(group, list)
+               for serial in group if str(serial or "").strip())
+    return f"receive {guns} gun(s) on {len(lines)} line(s) into stock and the A&D book"
+
+
 def _queue_receipt_note(result: Any) -> Any:
     """Add the 'this is only a receipt' note to a bare {"queued": true}."""
     if isinstance(result, dict) and set(result) == _QUEUE_RECEIPT and result["queued"]:
@@ -445,7 +457,8 @@ def register(mcp: Any) -> None:
     def receive_goods(payload: dict, confirm: bool = False) -> Any:
         """Receive stock via the Receive Goods flow: creates + submits a Purchase
         Receipt; for firearms it also creates one FFL Acquisition per serial and
-        pushes them to FastBound.
+        pushes them to FastBound. Put everything from one seller or supplier on ONE
+        receipt, in one call: do not split a batch.
 
         payload mirrors the Receive Goods page:
         {supplier, source, warehouse, acquisition_source, acquisition_type,
@@ -459,10 +472,19 @@ def register(mcp: Any) -> None:
         unless Cash. The POS books it with the receipt (Cash leaves the drawer,
         the rest the bank) and returns seller_payment; without the method the
         receive is refused. Consignment, Gunsmithing, transfer and dealer
-        receipts take no payment. Consequential — confirm=true."""
-        require_confirm("receive_goods", confirm)
+        receipts take no payment.
+
+        The user confirms once per call, so a split batch asks them again for every
+        part. Only a batch too big for one receive_goods_preview (50 lines, 100
+        serials) needs a second receipt.
+
+        NOT idempotent and slow (a second or more per gun, up to ~2 minutes). After a
+        timeout or error, look for the Purchase Receipt before retrying: it may have
+        been booked. Consequential — confirm=true."""
+        require_confirm(_receive_action(payload), confirm)
         return get_client().call_method(
-            "ffl_core.api.receive_goods.create_receive", {"payload": payload}
+            "ffl_core.api.receive_goods.create_receive", {"payload": payload},
+            timeout=_LONG,
         )
 
     @mcp.tool()

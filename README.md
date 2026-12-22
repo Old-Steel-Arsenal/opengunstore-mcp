@@ -137,7 +137,7 @@ claude mcp add gunstore-pos-cpa --scope user \
 | `firearms_in_stock` | the Firearms In Stock report |
 | `receive_goods_preview` | what `receive_goods` would do with a payload: the private-seller payout, unknown items, serials already on file (read-only) |
 | `distributor_incoming` / `distributor_receive` / `distributor_ensure_item` | parcels on their way (read-only) / receive one against its Distributor Order or store invoice (booking needs `confirm`) / find or create the Item for a distributor SKU (`confirm`) |
-| `receive_goods` | Purchase Receipt + FFL acquisitions + FastBound push (`confirm`); a paid purchase from a private seller (`acquisition_source` "Individual", type blank / Purchase / Individual) needs `seller_payment_method` (Cash / Zelle / Check / ACH) + `seller_payment_reference` unless Cash (gunstore-pos #705 on) |
+| `receive_goods` | Purchase Receipt + FFL acquisitions + FastBound push (`confirm`, once per receipt: one seller's whole batch in one call); a paid purchase from a private seller (`acquisition_source` "Individual", type blank / Purchase / Individual) needs `seller_payment_method` (Cash / Zelle / Check / ACH) + `seller_payment_reference` unless Cash (gunstore-pos #705 on) |
 | `add_stock` / `set_stock` | non-serialized stock add / absolute set (`confirm`) |
 | `toggle_service_need` | gunsmith flag on a Serial No (`confirm`) |
 | `rsr_catalog_search` | RSR-only catalog search (`distributor_catalog_search` spans every enabled house) |

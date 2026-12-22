@@ -105,9 +105,17 @@ _CONDITIONS = frozenset({"New", "Excellent", "Very Good", "Good", "Fair"})
 _GUN_REQUIRED = ("serial_no", "manufacturer", "model_name", "caliber", "firearm_type",
                  "condition_grade", "acquisition_cost")
 _GUN_KEYS = frozenset(_GUN_REQUIRED) | {"retail_price", "importer", "barrel_length", "finish",
-                                        "year_made", "item_code", "storage_location"}
+                                        "year_made", "item_code", "storage_location",
+                                        "no_serial", "no_serial_confirmed", "confirmed_serials"}
 _SELLER_NAME = ("source_first_name", "source_middle_name", "source_last_name", "source_suffix")
 _SELLER_ADDRESS = ("source_address_line1", "source_city", "source_state", "source_zip")
+
+
+def _gun_text(gun: dict) -> str:
+    """The gun in a trade-in's confirmation."""
+    if gun.get("no_serial"):
+        return "a gun made without a serial number before 1968"
+    return gun.get("serial_no") or "accessories"
 
 
 def _f(value) -> float:
@@ -925,13 +933,21 @@ def register(mcp: Any) -> None:
         Rifle, Shotgun, Receiver, Other Firearm, ...), condition_grade (New, Excellent, Very
         Good, Good, Fair), acquisition_cost (what the store pays), retail_price?, importer?,
         barrel_length?, finish?, year_made?, item_code? (an existing used-firearm Item; blank
-        makes one), storage_location?}. accessories: [{item_code, qty, rate (paid per unit)}].
+        makes one), storage_location?, no_serial?, no_serial_confirmed?, confirmed_serials?}.
+        A gun with no serial number: never invent a serial, and never type NSN, NSN0, NONE or the
+        like. Ask the person whether it was made before 1968 without one, and that the serial was
+        not removed or altered and the gun is not homemade. Only on their yes: leave serial_no out
+        and send no_serial true and no_serial_confirmed true. If they cannot say, or say no, do not
+        buy it. The A&D book gets NSN; the answer's no_serial holds the POS's name for the gun
+        ("NSN (POS 0001)"): tell the user to write it on its tag. confirmed_serials: [serial_no],
+        only when the POS refuses a serial such as NSN0 as made up and the person has read exactly
+        that off the gun. accessories: [{item_code, qty, rate (paid per unit)}].
         crm_deal: the sell-request deal the gun was offered on (crm_sell_request action="intake"
         gives the firearm's known fields and the offer); once this commits the POS links the
         trade-in to that deal and marks it Won, if the deal's customer is the seller. Only for a gun
         that is in the store and inspected: firearm.condition_grade is the store's own grade from
         inspecting it, never copied from the sell request's condition.
-        Returns {item_code, acquisition, purchase_receipt, payout: {entry, journal_entry}}.
+        Returns {item_code, acquisition, purchase_receipt, payout: {entry, journal_entry}, no_serial?}.
         confirm=true."""
         if not firearm and not accessories:
             raise ValueError("Nothing to buy: give firearm and/or accessories.")
@@ -949,7 +965,17 @@ def register(mcp: Any) -> None:
             if not isinstance(firearm, dict):
                 raise ValueError("firearm must be an object.")
             _unknown("firearm", firearm, _GUN_KEYS)
-            missing = [k for k in _GUN_REQUIRED if firearm.get(k) in (None, "")]
+            for flag in ("no_serial", "no_serial_confirmed"):
+                if firearm.get(flag) not in (None, True, False):
+                    raise ValueError(f"firearm.{flag} must be true or false.")
+            no_serial = bool(firearm.get("no_serial"))
+            if no_serial and str(firearm.get("serial_no") or "").strip():
+                raise ValueError("firearm: give serial_no or no_serial, not both.")
+            if no_serial and not firearm.get("no_serial_confirmed"):
+                raise ValueError("firearm.no_serial needs no_serial_confirmed: ask the person whether the gun was "
+                                 "made before 1968 without a serial number (not removed, altered or homemade).")
+            missing = [k for k in _GUN_REQUIRED if firearm.get(k) in (None, "")
+                       and not (no_serial and k == "serial_no")]
             if missing:
                 raise ValueError(f"firearm is missing {missing}.")
             if firearm["firearm_type"] not in _FIREARM_TYPES:
@@ -966,7 +992,7 @@ def register(mcp: Any) -> None:
             if not a.get("item_code") or _f(a.get("qty")) <= 0 or _f(a.get("rate")) <= 0:
                 raise ValueError(f"accessories[{i}] needs item_code, qty > 0 and rate > 0.")
         require_confirm(f"trade_in_intake {seller_customer} "
-                        f"{gun.get('serial_no') or 'accessories'} (pays the seller)", confirm)
+                        f"{_gun_text(gun)} (pays the seller)", confirm)
         client = get_client()
         defaults = client.call_method(_TI + "seller_defaults", {"customer": seller_customer}) or {}
         if not defaults:

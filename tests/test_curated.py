@@ -185,6 +185,26 @@ class CuratedTools(unittest.TestCase):
 			self.assertNotIn(private, text)
 		self.assertEqual(self.client.calls, [])
 
+	def test_receive_goods_with_guns_that_have_no_serial(self):
+		payload = {"supplier": "X", "items": [{"item_code": "GUN-A", "qty": 3, "serials": ["SN-A1"],
+			"no_serial_qty": 2, "no_serial_confirmed": True, "confirmed_serials": []}]}
+		with self.assertRaises(WriteRefused) as refused:
+			self.tools["receive_goods"](payload)
+		self.assertIn("receive 3 gun(s) on 1 line(s) into stock and the A&D book, 2 of them made without a serial "
+			"number before 1968", str(refused.exception))
+		self.tools["receive_goods"](payload, confirm=True)
+		self.assertEqual(self._last()[2], {"payload": payload})
+		doc = " ".join((self.tools["receive_goods"].__doc__ or "").split())
+		for needed in ("no_serial_qty", "no_serial_confirmed", "confirmed_serials", "never invent a serial", "NSN0",
+				"before 1968", "not removed or altered", "not homemade"):
+			self.assertIn(needed, doc)
+
+	def test_receive_goods_counts_only_a_whole_number_of_guns_without_a_serial(self):
+		for value in ("2", None, -1, True, 1.5):
+			with self.subTest(value), self.assertRaises(WriteRefused) as refused:
+				self.tools["receive_goods"]({"items": [{"no_serial_qty": value}]})
+			self.assertIn("receive 0 gun(s)", str(refused.exception))
+
 	def test_receive_goods_leaves_a_malformed_payload_to_the_pos(self):
 		for payload, counted in (
 			({}, "0 gun(s) on 0 line(s)"),

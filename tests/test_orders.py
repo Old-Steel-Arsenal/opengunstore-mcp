@@ -724,6 +724,37 @@ class TradeIn(Base):
                 "accessories": [{"item_code": "MAG", "qty": 2, "rate": 10}],
                 "apply_credit": 0, "payout_method": "Zelle", "payout_reference": "ZQ1"}}))
 
+    def test_a_gun_without_a_serial_number(self):
+        self.client.replies[TI + "seller_defaults"] = self.DEFAULTS
+        gun = {k: v for k, v in self.GUN.items() if k != "serial_no"}
+        base = {k: v for k, v in WRITES["trade_in_intake"].items() if k != "accessories"}
+        flags = {"no_serial": True, "no_serial_confirmed": True}
+        with self.assertRaisesRegex(WriteRefused, "a gun made without a serial number before 1968"):
+            self.t("trade_in_intake")(**base, firearm={**gun, **flags})
+        for firearm, msg in (({**gun, "no_serial": True}, "ask the person"),
+                             ({**self.GUN, **flags}, "not both"),
+                             ({**gun, "no_serial": "no"}, "true or false"),
+                             ({**gun, "no_serial": True, "no_serial_confirmed": "no"}, "true or false"),
+                             ({**gun, "no_serial": False}, "missing")):
+            with self.subTest(msg=msg), self.assertRaisesRegex(ValueError, msg):
+                self.t("trade_in_intake")(**base, firearm=firearm, confirm=True)
+        self.assertEqual(self.client.calls, [])
+        self.t("trade_in_intake")(**base, firearm={**gun, **flags}, confirm=True)
+        payload = self.client.calls[1][2]["payload"]
+        self.assertEqual((payload["no_serial"], payload["no_serial_confirmed"], payload["has_firearm"]), (True, True, 1))
+        self.assertNotIn("serial_no", payload)
+        doc = " ".join((self.t("trade_in_intake").__doc__ or "").split())
+        for needed in ("never invent a serial", "NSN0", "before 1968", "not removed or altered", "not homemade"):
+            self.assertIn(needed, doc)
+
+    def test_a_confirmed_odd_serial_goes_into_the_payload(self):
+        self.client.replies[TI + "seller_defaults"] = self.DEFAULTS
+        base = {k: v for k, v in WRITES["trade_in_intake"].items() if k != "accessories"}
+        self.t("trade_in_intake")(**base, confirm=True,
+                                  firearm={**self.GUN, "serial_no": "NSN0", "confirmed_serials": ["NSN0"]})
+        payload = self.client.calls[1][2]["payload"]
+        self.assertEqual((payload["serial_no"], payload["confirmed_serials"]), ("NSN0", ["NSN0"]))
+
     def test_accessories_only_cash(self):
         self.client.replies[TI + "seller_defaults"] = self.DEFAULTS
         self.t("trade_in_intake")(**WRITES["trade_in_intake"], confirm=True)

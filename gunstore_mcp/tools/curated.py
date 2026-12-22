@@ -479,8 +479,8 @@ def register(mcp: Any) -> None:
         serials) needs a second receipt.
 
         NOT idempotent and slow (a second or more per gun, up to ~2 minutes). After a
-        timeout or error, look for the Purchase Receipt before retrying: it may have
-        been booked. Consequential — confirm=true."""
+        timeout or error, look for the Purchase Receipt before retrying: it may be
+        booked already, or still booking. Consequential — confirm=true."""
         require_confirm(_receive_action(payload), confirm)
         return get_client().call_method(
             "ffl_core.api.receive_goods.create_receive", {"payload": payload},

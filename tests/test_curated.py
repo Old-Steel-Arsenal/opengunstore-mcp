@@ -199,11 +199,11 @@ class CuratedTools(unittest.TestCase):
 				"before 1968", "not removed or altered", "not homemade"):
 			self.assertIn(needed, doc)
 
-	def test_receive_goods_counts_only_a_whole_number_of_guns_without_a_serial(self):
-		for value in ("2", None, -1, True, 1.5):
+	def test_receive_goods_counts_guns_without_a_serial_as_the_pos_does(self):
+		for value, count in ((2, 2), ("2", 2), (2.0, 2), (None, 0), (-1, 0), ("two", 0), ([1], 0), (float("inf"), 0)):
 			with self.subTest(value), self.assertRaises(WriteRefused) as refused:
 				self.tools["receive_goods"]({"items": [{"no_serial_qty": value}]})
-			self.assertIn("receive 0 gun(s)", str(refused.exception))
+			self.assertIn(f"receive {count} gun(s)", str(refused.exception))
 
 	def test_receive_goods_leaves_a_malformed_payload_to_the_pos(self):
 		for payload, counted in (

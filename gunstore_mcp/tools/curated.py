@@ -67,6 +67,14 @@ _QUEUED_NOTE = (
 )
 
 
+def _count(value: Any) -> int:
+    """A count as the POS reads it ("2" is 2); 0 for anything that is no positive number."""
+    try:
+        return max(int(float(value)), 0)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
 def _receive_action(payload: Any) -> str:
     """What a receive_goods payload books, for the confirmation. Counts only: the text
     is logged, so no names or serials. A malformed payload counts as 0 rather than
@@ -76,8 +84,7 @@ def _receive_action(payload: Any) -> str:
     serials = [line.get("serials") for line in lines if isinstance(line, dict)]
     guns = sum(1 for group in serials if isinstance(group, list)
                for serial in group if str(serial or "").strip())
-    unmarked = [line.get("no_serial_qty") for line in lines if isinstance(line, dict)]
-    unmarked = sum(n for n in unmarked if type(n) is int and n > 0)
+    unmarked = sum(_count(line.get("no_serial_qty")) for line in lines if isinstance(line, dict))
     text = f"receive {guns + unmarked} gun(s) on {len(lines)} line(s) into stock and the A&D book"
     return f"{text}, {unmarked} of them made without a serial number before 1968" if unmarked else text
 

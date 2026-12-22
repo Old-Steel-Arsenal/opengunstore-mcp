@@ -167,8 +167,40 @@ class CuratedTools(unittest.TestCase):
 		self.tools["receive_goods"](payload, confirm=True)
 		self.assertEqual(self._last(), (
 			"call_method", "ffl_core.api.receive_goods.create_receive",
-			{"payload": payload},
+			{"payload": payload}, 130,
 		))
+
+	def test_receive_goods_confirmation_says_how_much_is_booked(self):
+		payload = {"supplier": "SELLER-X", "items": [
+			{"item_code": "GUN-A", "qty": 2, "serials": ["SN-A1", "SN-A2"]},
+			{"item_code": "GUN-B", "qty": 1, "serials": ["SN-B1", " ", None]},
+			{"item_code": "AMMO", "qty": 5, "serials": None},
+		]}
+		with self.assertRaises(WriteRefused) as refused:
+			self.tools["receive_goods"](payload)
+		text = str(refused.exception)
+		self.assertIn("receive 3 gun(s) on 3 line(s) into stock and the A&D book", text)
+		# The text is logged: counts only.
+		for private in ("SELLER-X", "SN-", "GUN-"):
+			self.assertNotIn(private, text)
+		self.assertEqual(self.client.calls, [])
+
+	def test_receive_goods_leaves_a_malformed_payload_to_the_pos(self):
+		for payload, counted in (
+			({}, "0 gun(s) on 0 line(s)"),
+			({"items": None}, "0 gun(s) on 0 line(s)"),
+			({"items": "GUN-A"}, "0 gun(s) on 0 line(s)"),
+			({"items": ["GUN-A", None, {"serials": "SN1"}, {"serials": 7}, {}]}, "0 gun(s) on 5 line(s)"),
+		):
+			with self.subTest(payload):
+				with self.assertRaises(WriteRefused) as refused:
+					self.tools["receive_goods"](payload)
+				self.assertIn(counted, str(refused.exception))
+				self.tools["receive_goods"](payload, confirm=True)
+				self.assertEqual(self._last(), (
+					"call_method", "ffl_core.api.receive_goods.create_receive",
+					{"payload": payload}, 130,
+				))
 
 	def test_receive_goods_passes_the_seller_payment_through(self):
 		"""A paid purchase from a private seller says how the seller was paid; the POS books it from these two keys,
@@ -180,7 +212,7 @@ class CuratedTools(unittest.TestCase):
 		}
 		self.tools["receive_goods"](dict(payload), confirm=True)
 		self.assertEqual(self._last(), (
-			"call_method", "ffl_core.api.receive_goods.create_receive", {"payload": payload},
+			"call_method", "ffl_core.api.receive_goods.create_receive", {"payload": payload}, 130,
 		))
 		doc = self.tools["receive_goods"].__doc__ or ""
 		for needed in ("seller_payment_method", "seller_payment_reference", "Cash", "Zelle", "Check", "ACH"):

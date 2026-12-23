@@ -231,14 +231,18 @@ _BLOCKED_GENERIC_METHODS = {
 }
 
 # The same, by function name: Frappe runs a whitelisted function under any module that
-# imports it. savedocs saves, submits or cancels, by its `action`.
-_BLOCKED_FUNCTIONS = {"savedocs", "execute_code"}
+# imports it. savedocs saves, submits or cancels, by its `action`; update_event sets any two
+# fields of any document; get_password returns a stored credential.
+_BLOCKED_FUNCTIONS = {"savedocs", "execute_code", "update_event", "get_password"}
 _BLOCKED_GENERIC_METHODS.add("frappe.email.inbox.set_value")  # re-exports frappe.client's
 
 # Whitelisted controller methods of every document (frappe/model/document.py), as
 # run_doc_method would call them.
 _DOCUMENT_MUTATORS = {"save", "insert", "submit", "cancel", "discard", "delete", "rename"}
 # Arguments through which an endpoint runs another method by name (make_mapped_doc, search).
+# Endpoints that do so: one inside another would hide the method that really runs.
+_DISPATCHERS = {"make_mapped_doc", "map_docs", "run_doc_method", "runserverobj", "search_link",
+                "search_widget", "get_all_nodes"}
 _METHOD_ARGUMENTS = ("method", "query", "tree_method")
 
 # Endpoints frappe_run_method must never reach, and list_pos_actions never lists: the
@@ -330,13 +334,26 @@ def _inner_methods(kwargs: dict) -> list[str]:
             if isinstance(v := kwargs.get(k), str) and "." in v and METHOD_NAME.fullmatch(v.strip())]
 
 
+def _target(kwargs: dict) -> str:
+    """The document run_doc_method acts on: dt and dn, or the whole document in docs."""
+    if kwargs.get("dt"):
+        return f"{kwargs['dt']} {kwargs.get('dn') or ''}".strip()
+    docs = kwargs.get("docs")
+    try:
+        docs = json.loads(docs) if isinstance(docs, str) else docs
+    except ValueError:
+        docs = None
+    return f"{docs.get('doctype')} {docs.get('name')}" if isinstance(docs, dict) else "an unnamed document"
+
+
 def _argument_refusal(method: str, kwargs: dict) -> str | None:
     """Calls the bare path must not make: the dedicated tool does them safely."""
     if method.rsplit(".", 1)[-1] in ("run_doc_method", "runserverobj") \
             and str(kwargs.get("method") or "").strip().lower() in _DOCUMENT_MUTATORS:
         return "use the frappe_*_document tools."
     for inner in _inner_methods(kwargs):
-        blocked = _blocked_reason(inner) or _argument_refusal(inner, {})
+        blocked = ("one dispatcher inside another; call the method itself"
+                   if inner.rsplit(".", 1)[-1] in _DISPATCHERS else None) or _blocked_reason(inner) or _argument_refusal(inner, {})
         if blocked:
             return f"it would run '{inner}': {blocked}"
     if method == "ffl_integrations.distributor.receive_bridge.receive_from_do":
@@ -577,6 +594,8 @@ def register(mcp: Any) -> None:
             raise WriteRefused(f"Refused: '{method}' through frappe_run_method: {refusal}")
         inner = [m for m in _inner_methods(kwargs or {}) if _needs_confirm(m)]
         if _needs_confirm(method) or inner:
+            if method.rsplit(".", 1)[-1] in ("run_doc_method", "runserverobj"):
+                inner = [f"{(kwargs or {}).get('method')} on {_target(kwargs or {})}"]
             require_confirm(" -> ".join([f"run_method {method}", *inner]), confirm)
         stop_if_listing(f"run_method {method}")
         client = get_client()

@@ -38,7 +38,8 @@ class Bypass(unittest.TestCase):
     def test_savedocs_is_refused_under_any_module_even_with_confirm(self):
         for method in ("frappe.desk.form.save.savedocs", "some.module.savedocs",
                        "frappe.desk.doctype.system_console.system_console.execute_code",
-                       "frappe.email.inbox.set_value"):
+                       "frappe.email.inbox.set_value", "frappe.desk.calendar.update_event",
+                       "frappe.client.get_password"):
             self.refused(method, {"doc": "{}", "action": "Submit"})
 
     def test_a_document_method_cannot_submit_or_cancel(self):
@@ -63,6 +64,15 @@ class Bypass(unittest.TestCase):
             "method": "erpnext.selling.doctype.quotation.quotation.make_sales_order", "source_name": "X"})
         self.client.call_method.assert_called_once()
 
+    def test_one_dispatcher_cannot_hide_inside_another(self):
+        self.refused("frappe.model.mapper.map_docs", {
+            "method": MAPPER, "source_names": '["frappe.client.submit"]', "target_doc": "{}"})
+
+    def test_the_question_names_the_document_and_its_method(self):
+        for kwargs in ({"method": "fetch", "dt": "Sales Invoice", "dn": "SI-1"},
+                       {"method": "fetch", "docs": '{"doctype": "Sales Invoice", "name": "SI-1"}'}):
+            self.assertIn("fetch on Sales Invoice SI-1", self.refused("run_doc_method", kwargs, confirm=False))
+
     def test_a_method_name_cannot_carry_a_url(self):
         for method in ("../resource/ToDo", "../v2/document/X/N/method/submit", "a.b?x=1", "a.b#x",
                        "frappe.desk.form.save.savedoc%73", "a.b/", " a.b", "a.b\n", ""):
@@ -74,10 +84,21 @@ class Bypass(unittest.TestCase):
         for call in (client.call_method, client.get_method):
             with self.assertRaises(ValueError):
                 call("../resource/ToDo")
+        for doctype in ("../method/frappe.desk.form.save.savedocs", "Sales Invoice/SI-1"):
+            with self.assertRaises(ValueError):
+                client.create_document(doctype, {"run_method": "submit"})
         client._request.assert_not_called()
-        client.create_document("../method/frappe.desk.form.save.savedocs", {})
-        self.assertEqual(client._request.call_args.args[1],
-                         "/api/resource/..%2Fmethod%2Ffrappe.desk.form.save.savedocs")
+
+    def test_the_body_cannot_name_another_method(self):
+        client = frappe_client.FrappeClient.__new__(frappe_client.FrappeClient)
+        client.mode, client.session = "full", MagicMock()
+        body = {"cmd": "frappe.client.cancel", "doctype": "Sales Invoice", "name": "SI-1"}
+        for call in (lambda: client.call_method("a.b", body), lambda: client.get_method("a.b", body),
+                     lambda: client.create_document("ToDo", body),
+                     lambda: client.update_document("ToDo", "T", body)):
+            with self.assertRaises(ValueError):
+                call()
+        client.session.request.assert_not_called()
 
 
 if __name__ == "__main__":

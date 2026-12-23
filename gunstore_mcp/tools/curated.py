@@ -67,6 +67,14 @@ _QUEUED_NOTE = (
 )
 
 
+def _count(value: Any) -> int:
+    """A count as the POS reads it ("2" is 2); 0 for anything that is no positive number."""
+    try:
+        return max(int(float(value)), 0)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
 def _receive_action(payload: Any) -> str:
     """What a receive_goods payload books, for the confirmation. Counts only: the text
     is logged, so no names or serials. A malformed payload counts as 0 rather than
@@ -76,7 +84,9 @@ def _receive_action(payload: Any) -> str:
     serials = [line.get("serials") for line in lines if isinstance(line, dict)]
     guns = sum(1 for group in serials if isinstance(group, list)
                for serial in group if str(serial or "").strip())
-    return f"receive {guns} gun(s) on {len(lines)} line(s) into stock and the A&D book"
+    unmarked = sum(_count(line.get("no_serial_qty")) for line in lines if isinstance(line, dict))
+    text = f"receive {guns + unmarked} gun(s) on {len(lines)} line(s) into stock and the A&D book"
+    return f"{text}, {unmarked} of them made without a serial number before 1968" if unmarked else text
 
 
 def _queue_receipt_note(result: Any) -> Any:
@@ -463,7 +473,8 @@ def register(mcp: Any) -> None:
         payload mirrors the Receive Goods page:
         {supplier, source, warehouse, acquisition_source, acquisition_type,
         items:[{item_code, qty, rate, serials:[...], manufacturer, model_name,
-        caliber, firearm_type, importer, sell_price, service_need}], ...}.
+        caliber, firearm_type, importer, sell_price, service_need,
+        no_serial_qty, no_serial_confirmed, confirmed_serials}], ...}.
         A purchase PAID to a private seller (acquisition_source "Individual",
         acquisition_type blank / "Purchase" / "Individual", lines costing
         anything; gunstore-pos #705 on) must also say how the seller was paid:
@@ -473,6 +484,16 @@ def register(mcp: Any) -> None:
         the rest the bank) and returns seller_payment; without the method the
         receive is refused. Consignment, Gunsmithing, transfer and dealer
         receipts take no payment.
+
+        A gun with no serial number: never invent a serial, and never put NSN, NSN0, NONE or
+        the like in serials. Ask the person whether it was made before 1968 without one, and
+        that the serial was not removed or altered and the gun is not homemade. Only on their
+        yes: no_serial_qty = how many of the line's guns have none (serials lists the others;
+        together they equal qty) and no_serial_confirmed true. If they cannot say, or say no,
+        do not receive it. The A&D book gets NSN; the answer's no_serial lists the POS's name
+        for each such gun ("NSN (POS 0001)"): tell the user to write it on the gun's tag.
+        confirmed_serials: only when the POS refuses a serial such as NSN0 as made up and the
+        person has read exactly that off the gun; list it there.
 
         The user confirms once per call, so a split batch asks them again for every
         part. Only a batch too big for one receive_goods_preview (50 lines, 100

@@ -53,8 +53,9 @@ SKILLS = {p.parent.name: p.read_text(encoding="utf-8")
 # and fields of what the tools return.
 NOT_ARGUMENTS = {"ad.records", "next_step", "state", "completed", "repaired_from_ledger",
                  "fb_unreachable", "expected", "first_count", "needs_reason", "deal_owner",
-                 # keys inside receive_goods' payload
-                 "acquisition_source", "seller_payment_method", "seller_payment_reference"}
+                 # keys inside the receive_goods payload and trade_in_intake's firearm
+                 "acquisition_source", "seller_payment_method", "seller_payment_reference",
+                 "no_serial_qty", "no_serial", "no_serial_confirmed", "confirmed_serials"}
 _NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
 

@@ -39,7 +39,7 @@ class Bypass(unittest.TestCase):
         for method in ("frappe.desk.form.save.savedocs", "some.module.savedocs",
                        "frappe.desk.doctype.system_console.system_console.execute_code",
                        "frappe.email.inbox.set_value", "frappe.desk.calendar.update_event",
-                       "frappe.client.get_password"):
+                       "frappe.client.get_password", "frappe.core.doctype.user.user.generate_keys"):
             self.refused(method, {"doc": "{}", "action": "Submit"})
 
     def test_a_document_method_cannot_submit_or_cancel(self):
@@ -87,6 +87,8 @@ class Bypass(unittest.TestCase):
         for doctype in ("../method/frappe.desk.form.save.savedocs", "Sales Invoice/SI-1"):
             with self.assertRaises(ValueError):
                 client.create_document(doctype, {"run_method": "submit"})
+        with self.assertRaises(ValueError):
+            client.update_document("..", "method/frappe.desk.form.save.savedocs", {})
         client._request.assert_not_called()
 
     def test_the_body_cannot_name_another_method(self):

@@ -232,8 +232,9 @@ _BLOCKED_GENERIC_METHODS = {
 
 # The same, by function name: Frappe runs a whitelisted function under any module that
 # imports it. savedocs saves, submits or cancels, by its `action`; update_event sets any two
-# fields of any document; get_password returns a stored credential.
-_BLOCKED_FUNCTIONS = {"savedocs", "execute_code", "update_event", "get_password"}
+# fields of any document; get_password and generate_keys return a credential.
+_BLOCKED_FUNCTIONS = {"savedocs", "execute_code", "update_event", "get_password",
+                      "generate_keys"}
 _BLOCKED_GENERIC_METHODS.add("frappe.email.inbox.set_value")  # re-exports frappe.client's
 
 # Whitelisted controller methods of every document (frappe/model/document.py), as

@@ -76,7 +76,7 @@ def _method_path(method: str) -> str:
 def _doctype(doctype: str) -> str:
     """The doctype as one URL segment. A "/" would name a document as well, encoded or not
     (the server decodes it before routing), and a POST there runs a document method."""
-    if "/" in doctype:
+    if "/" in doctype or doctype in (".", ".."):
         raise ValueError(f"{doctype!r} is not a doctype.")
     return quote(doctype, safe="")
 

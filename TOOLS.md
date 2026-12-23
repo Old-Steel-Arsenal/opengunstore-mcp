@@ -16,6 +16,13 @@ the authority on exact signatures.
    on only if the user ticks Confirm, and `confirm=true` does not skip it. With any other
    client the call is refused until it is repeated with `confirm=true`, and the assistant
    should restate what it is about to do and get the user's agreement before repeating it.
+   **Several writes, one yes:** `run_steps` takes a list of calls and shows the user all of
+   them in one form (documents, serials, amounts, read from the arguments and the saved
+   drafts). It runs them in order and stops at the first error, saying what is done. A list
+   can hold document submits, `reassign_serial_to_item`, receiving, dispositions, recorded
+   payments and website listings. Card charges and refunds, delete and cancel, mail to
+   customers, the 4473 manager override, serial and cost corrections, extensions and every
+   other tool are confirmed on their own.
 3. **Credentials never travel through this MCP.** Password and API-key fields are stripped
    on write and are never returned on read. Change secrets in the POS Desk (My Settings,
    or the relevant Settings page).
@@ -173,7 +180,7 @@ finalize.
 | Progress of one count | `inventory_count_state` | no | Scanned guns and quantities, unknown barcodes, expected list; `counts_only=true` returns scans only |
 | Variance | `inventory_count_variance` | no | `serial.{missing,unexpected,unknown}` is report-only; `items[]` is what finalize will adjust; rows with `open_register_sales` wait until the register shift closes; on the cpa surface |
 | Start a count | `inventory_count_create` | yes | No scope means the whole store; the warehouse must be one of the company's own stock warehouses |
-| Scan | `inventory_count_scan` | yes | A serial number (one gun, once) or a UPC (+1, needs `warehouse`). `result=error` means nothing was stored (it is a reply, not an exception); the returned `entry` is what undo takes |
+| Scan | `inventory_count_scan` | no | A serial number (one gun, once) or a UPC (+1, needs `warehouse`). `result=error` means nothing was stored (it is a reply, not an exception); the returned `entry` is what undo takes |
 | Type a quantity | `inventory_count_set_qty` | yes | For items without barcodes; stored as a delta so other devices' scans are kept; entering 0 counts as having counted it |
 | Tick or untick a gun by hand | `inventory_count_toggle_serial` | yes | For unreadable labels; removing someone else's scan needs Stock Manager |
 | Undo one scan | `inventory_count_undo` | yes | Own scans, or Stock Manager |
@@ -219,7 +226,7 @@ Open zone is a single named location (shelf, case, safe) with no capacity limit.
 | Create a zone | `storage_create_zone` | yes | `kind` is Slots (`count` slots) or Open (one location; `count` ignored). Slots zones accept `sides` (2 for a double-sided rack; 0 or omitted follows the drawn shape; rejected for Open zones) and `numbering` (`Odd / even` default, or `In order`; only with two sides). Needs POS 1.8.5 or newer (older POS versions silently ignore both). Stock Manager |
 | Add slots | `storage_add_positions` | yes | Never renumbers or removes; refused for Open zones |
 | Disable or enable a zone or location | `storage_set_disabled` | yes | Exactly one of `zone` or `location`; disabling requires it to be empty |
-| Place a gun or item | `storage_scan_move` | yes | Both "assign a serial number" and "put a quantity in" (`code` is a serial or UPC, plus `qty`). If the source is ambiguous nothing moves and `result=choose` lists `options`; repeat with `from_location`. `error` is a reply, not an exception |
+| Place a gun or item | `storage_scan_move` | no | Both "assign a serial number" and "put a quantity in" (`code` is a serial or UPC, plus `qty`). If the source is ambiguous nothing moves and `result=choose` lists `options`; repeat with `from_location`. `error` is a reply, not an exception |
 | Undo a move | `storage_undo_move` | yes | Manual moves only, one step, and only while the thing is still where it was put; `ok=false` is a reply |
 | Confirm where sold units came from | `storage_confirm_taken` | yes | The only action that takes a quantity out of a location; cannot exceed the pending amount |
 
@@ -308,7 +315,7 @@ POS answers those steps with its own "method not found" error.
 | Find conversations (deals) or unsorted (leads) | `crm_find` | no | By email, part of a name, status (`Done` = closed), owner, `unclaimed=true` (nobody owns it), or `waiting_for_reply`. `unclaimed=true, waiting_for_reply=true` is the Inbox. `unassigned=true` (deals only) keeps the open conversations (not Done, Won or Lost) nobody is assigned to, an owner or not: the check for unassigned mail, never a lead search. Leads leave out other mail; `other_mail=true` searches every lead, other mail included (`status="Other mail"` for other mail only). `sell_requests=true` keeps the deals that are guns offered to the store, with the gun, the offer and `sell_state` (no offer, offered, waiting for the gun, received) |
 | One deal in full | `crm_deal` | no | The record, notes, open tasks and the customer card. The card needs *Link deals to POS orders* on, and never holds an ID, a date of birth or a 4473 |
 | Convert a lead, close a conversation, change a status or owner | `crm_lead_action` | yes | `close` (a deal) is the deal page's Close: stage Done, its tasks closed; the customer's next mail opens it again; refused on Won or Lost. A lead moved off Other mail becomes an ordinary lead. A deal is normally Won by its invoice. `set_owner` also assigns the record to the new owner, who is notified |
-| Add a note or a task | `crm_note_task` | yes | Sends nothing to the customer |
+| Add a note or a task | `crm_note_task` | no | Sends nothing to the customer |
 | The want list | `crm_want` | add, close | `action="list"` reads open and matched wants. `add` puts a want on a deal's primary contact (keywords, an item, or both); `close` stops its alerts. A fitting arrival gives the want's owner a task; nothing goes to the customer |
 | Turn a deal into a sale | `crm_open_order` | yes | Saves a Create Order draft for someone to finish in the POS. With no customer yet it returns the matches and saves nothing. Takes no payment |
 | A gun offered to the store | `crm_sell_request` | offer, accepted | `card` reads the Gun offered card (the gun as the seller described it on the website form, so its condition is no store grade; photos, offer, accepted day, received). `offer` stores the amount the store offers (no email; never a sale). `accepted` starts the wait for the gun. `intake` reads what the register's Trade-in dialog is filled with. Books nothing: the gun enters stock only when staff submit the Trade-in at the register, or `trade_in_intake` with `crm_deal`, once it is in the store |
@@ -400,10 +407,10 @@ portal dealer's session identity and are refused when called with an admin key (
 | Start a 4473 for a counter firearm sale | `start_4473` | yes | The invoice is held while the form is completed in FastBound; the argument maps invoice lines to serial numbers |
 | **Unstick**: the 4473 is complete in FastBound but the order is stuck | `manager_override_4473` | yes | Needs manager rights and a reason; creates the Retail Sale disposition (flagged `manual_override` for audit). Does **not** push back to FastBound, so reconcile the bound book separately |
 | Start a 4473 for a customer transfer in (transfer fee) | `start_transfer_4473` | yes | Server creates the POS invoice with a $0 gun line and a transfer-fee line; look up the fee with `frappe_run_method` on `ffl_core.firearm.get_transfer_config` |
-| Verify an FFL number (eZ Check) | `atf_verify_ffl` | yes | Verifies online and stores or updates the ATF FFL Record |
-| Verify a supplier's FFL | `verify_supplier_ffl` | yes | Also updates the verification status on the supplier |
+| Verify an FFL number (eZ Check) | `atf_verify_ffl` | no | Verifies online and stores or updates the ATF FFL Record |
+| Verify a supplier's FFL | `verify_supplier_ffl` | no | Also updates the verification status on the supplier |
 | Re-verify every FFL supplier | `reverify_all_ffls` | yes | Bulk |
-| Verify a **customer's** (dealer's) FFL | `verify_customer_ffl` | yes | Stamps the eZ Check result on the Customer; dispose and dealer shipments need a Verified, unexpired licence |
+| Verify a **customer's** (dealer's) FFL | `verify_customer_ffl` | no | Stamps the eZ Check result on the Customer; dispose and dealer shipments need a Verified, unexpired licence |
 | Re-check a register ticket's 4473 and get the next step | `refresh_4473_status` | no | Only restores flags the committed bound-book entries already prove. It writes those flags, so it is never on a read-only surface |
 | Close out a 4473 the normal flow left open | `resolve_4473(action=attest_paper\|redo\|abandon)` | yes | `attest_paper` (Paper 4473 Mode) records the signed-in user as the attester, so it runs on the remote connector only. `redo` and `abandon` are manager actions with a reason |
 | Compare guns' identity with the bound book | `fastbound_serial_diff` | no | 1 to 25 serials, one live FastBound lookup each |
@@ -442,6 +449,7 @@ usable the day they ship, without an MCP update.
 - `frappe_delete_document`, `frappe_submit_document`, `frappe_cancel_document`: delete, submit, cancel (all need `confirm`).
 - `list_pos_actions` (read-only): search every POS endpoint the signed-in user can run (core apps and installed extensions): arguments, HTTP verb, roles, whether `frappe_run_method` will ask for `confirm`, and `use_tool` when a dedicated tool does the job. Needs a POS release with `ffl_core.api.action_catalog.list_actions`; registered wherever `frappe_run_method` is (never cpa).
 - `frappe_run_method`: call any whitelisted method by dotted path. Sent as GET when the action catalog lists the method as GET-only (cached 10 minutes per method), otherwise POST, including on a POS without the catalog. A method name containing a high-consequence verb (delete, cancel, refund, dispose, push, charge, consolidate, ship, return, receive, sold, settle, onboard and similar) needs `confirm`. An explicit list of methods without such a verb but with consequences (`_ALWAYS_CONFIRM_METHODS`: every write a dedicated tool wraps, plus order, consignment, payment, stock, tax, stocktake, cash drawer, storage, gunsmith, membership, 4473, bound-book, GunBroker, Woo and extension writes) needs `confirm` as well. The test for inclusion is: it books money, moves stock, or changes compliance, tax or a live listing. Refused outright: credential, signing-chain, terminal-pairing, staff-PIN, price-approval PIN, sideload, webhook and audit endpoints; the legacy `ffl_integrations.payroc.api.*` aliases (call `payments.api`); `receive_from_do` (use `distributor_receive`), `backfill_condition_attributes` (use `woo_store_maintenance`), `request_agreement` without `deliver` email/tablet/none (use `agreement_request`) and `sync_in_stock_from_boundbook` applied without `item_ids` (use `boundbook_reconcile`).
+- `run_steps`: up to 30 calls as one list, confirmed once (see "Read this first"). `{{1.name}}` in a text argument is the `name` step 1 returned, so a list can create a draft and submit it. No step starts after 100 seconds; the rest goes in a new list.
 - `frappe_run_report`: run any report.
 - `tool_help` (read-only, also in cpa): the full description of one tool. `tools/list` carries each tool's first paragraph only (plus `[more: tool_help]` when there is more), to keep the list small in the model's context; the arguments, refusals and side effects are in the rest.
 
@@ -511,7 +519,7 @@ present `unit_landed` as a landed cost, and do not multiply it by quantity as th
 ## 10. CPA mode (read-only accountant surface) and the report kit
 
 **Mode switch.** Set `GUNSTORE_MCP_MODE=cpa` at startup. The default `full` mode offers all
-208 tools, of which 193 register by default (the 4 distributor queue actions, the 4
+209 tools, of which 194 register by default (the 4 distributor queue actions, the 4
 GunBroker write actions and the 7 Range tools need explicit opt-in); the behaviour of `full` is unchanged. An
 unknown value refuses to start rather than silently degrading to a writable surface. In cpa
 mode the **write surface does not exist in the tool list**; it is not "present but
@@ -542,7 +550,7 @@ own POS roles.** Only tokens issued to Claude connectors (dynamically registered
 are accepted, and every call is written to the POS Connector Audit Log permanently (who,
 which connector, which tool, which arguments with secrets masked, success or failure; if the row
 cannot be written the tool does not run). The three cpa layers apply unchanged. The full
-surface is 192 tools remotely (`upload_attachment` reads a path on the server and is never
+surface is 193 tools remotely (`upload_attachment` reads a path on the server and is never
 registered remotely). The distributor queue actions never open remotely; `distributor_create_draft_order` does. The four GunBroker
 write actions open on the full connector only, where the POS deployment sets the switch
 from that store's own GunBroker setting. See the README, "Remote connector".
@@ -650,4 +658,4 @@ turn on Skills over MCP in the organization's connector settings first (Team pla
 
 ---
 
-*Total tools: 208 (12 generic + 70 dedicated + 16 distributor + 7 report tools + 7 Range tools + 12 counter-order tools + 5 customer tools + 5 gunsmith/membership tools + 8 CRM tools + 14 marketing tools + 15 compliance and store-admin tools + 7 HR tools + 30 shop-floor). 193 register by default: the 4 distributor queue actions need `GUNSTORE_MCP_DISTRIBUTOR_ACTIONS=1`, the 4 GunBroker write actions need `GUNSTORE_MCP_GUNBROKER_ACTIONS=1` and the 7 Range tools need `GUNSTORE_MCP_RANGE=1`. `GUNSTORE_MCP_MODE=cpa` registers exactly 31 of them. Matches version v0.19.0; the README and the source in `gunstore_mcp/tools/` are authoritative for behaviour.*
+*Total tools: 209 (13 generic + 70 dedicated + 16 distributor + 7 report tools + 7 Range tools + 12 counter-order tools + 5 customer tools + 5 gunsmith/membership tools + 8 CRM tools + 14 marketing tools + 15 compliance and store-admin tools + 7 HR tools + 30 shop-floor). 194 register by default: the 4 distributor queue actions need `GUNSTORE_MCP_DISTRIBUTOR_ACTIONS=1`, the 4 GunBroker write actions need `GUNSTORE_MCP_GUNBROKER_ACTIONS=1` and the 7 Range tools need `GUNSTORE_MCP_RANGE=1`. `GUNSTORE_MCP_MODE=cpa` registers exactly 31 of them. Matches version v0.20.0; the README and the source in `gunstore_mcp/tools/` are authoritative for behaviour.*

@@ -438,10 +438,10 @@ class SiteTool(Tool):
             raise
 
     async def run(self, arguments: dict[str, Any], context=None, convert_result: bool = False) -> Any:
-        from .server import _audited
+        from .audit import audited
 
         # A write's record names its target, not the text or personal data it writes.
-        call = functools.partial(_audited, lambda **kw: self._invoke(kw), self.name, WEB_SURFACE,
+        call = functools.partial(audited, lambda **kw: self._invoke(kw), self.name, WEB_SURFACE,
                                  (), arguments, audit_record(arguments) if self.write else None)
         try:
             text = await anyio.to_thread.run_sync(call)

@@ -280,13 +280,12 @@ def register(mcp: Any) -> None:
     # ============================================================== FFL licences
 
     @mcp.tool()
-    def verify_customer_ffl(customer_name: str, confirm: bool = False) -> Any:
+    def verify_customer_ffl(customer_name: str) -> Any:
         """Re-check a dealer customer's FFL with ATF eZ Check and stamp the result
         (status, licensee, expiry) on the Customer. Dispose and dealer shipments need a
         Verified, unexpired licence; a provider outage stamps Failed, which blocks
         shipments to that dealer until re-run. Returns {ok, status, licensee_name,
-        expiry_date}. Writes the Customer — confirm=true."""
-        require_confirm(f"verify_customer_ffl {customer_name}", confirm)
+        expiry_date}. Writes the Customer; needs no confirmation."""
         return get_client().call_method("ffl_integrations.atf.ez_check_api.verify_customer_ffl",
                                          {"customer_name": customer_name})
 

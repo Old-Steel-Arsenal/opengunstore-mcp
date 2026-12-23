@@ -17,6 +17,7 @@ import time
 
 from .config import get_config, store_host
 from .frappe_client import get_client
+from .modes import listing
 
 # Name-based credential backstop — applied to EVERY key at every nesting level,
 # even when doctype meta can't be fetched, so a secret can't slip through on a
@@ -256,14 +257,22 @@ user_confirmed: contextvars.ContextVar[frozenset[str]] = contextvars.ContextVar(
 
 
 class ConfirmationNeeded(Exception):
-    """The user has to confirm `action` before the call goes on (asking_user only)."""
+    """The user has to confirm `action` before the call goes on (asking_user or listing)."""
 
     def __init__(self, action: str) -> None:
         super().__init__(action)
         self.action = action
 
 
+def stop_if_listing(action: str) -> None:
+    """For a write with no confirmation of its own that run_steps may list: the point
+    require_confirm would be."""
+    if listing.get():
+        raise ConfirmationNeeded(action)
+
+
 def require_confirm(action: str, confirm: bool) -> None:
+    stop_if_listing(action)
     if asking_user.get():
         if action not in user_confirmed.get():
             raise ConfirmationNeeded(action)

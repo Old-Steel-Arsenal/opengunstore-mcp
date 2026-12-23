@@ -75,7 +75,7 @@ Secrets stay in `.env` (loaded by the server), not in the agent config.
 
 > **Tool reference, organised by task (safety notes and alternatives included): [TOOLS.md](TOOLS.md)**
 
-208 tools total: 12 counter orders + 5 customers + 5 gunsmith/membership + 8 CRM + 14 marketing + 15 compliance/store-admin + 12 generic + 70 curated + 16 distributor + 7 CPA reports + 30 shop-floor + 7 HR + 7 Range; 193 register by default. Three opt-in sets are held back: the 4 distributor queue actions (`GUNSTORE_MCP_DISTRIBUTOR_ACTIONS=1`), the 4 GunBroker write actions (`GUNSTORE_MCP_GUNBROKER_ACTIONS=1`) and the 7 Range tools (`GUNSTORE_MCP_RANGE=1`, only for a store with the Range extension). None is registered otherwise — an absent tool cannot be talked into firing.
+209 tools total: 12 counter orders + 5 customers + 5 gunsmith/membership + 8 CRM + 14 marketing + 15 compliance/store-admin + 13 generic + 70 curated + 16 distributor + 7 CPA reports + 30 shop-floor + 7 HR + 7 Range; 194 register by default. Three opt-in sets are held back: the 4 distributor queue actions (`GUNSTORE_MCP_DISTRIBUTOR_ACTIONS=1`), the 4 GunBroker write actions (`GUNSTORE_MCP_GUNBROKER_ACTIONS=1`) and the 7 Range tools (`GUNSTORE_MCP_RANGE=1`, only for a store with the Range extension). None is registered otherwise — an absent tool cannot be talked into firing.
 
 **Modes**: `GUNSTORE_MCP_MODE=cpa` starts a read-only accountant surface —
 exactly 31 tools (the write surface is never registered), a per-name read-only
@@ -125,6 +125,7 @@ claude mcp add gunstore-pos-cpa --scope user \
 | `frappe_submit_document` | submit a draft — needs `confirm=true` |
 | `frappe_cancel_document` | cancel a submitted doc — needs `confirm=true` |
 | `frappe_run_method` | call any whitelisted method by dotted path (credential, signing, webhook and legacy-alias endpoints refused; consequential ones need `confirm`; GET-only endpoints are sent as GET) |
+| `run_steps` | run several writes as one list the user confirms once: submits, model moves, receiving, dispositions, payments booked, website listings; stops at the first error (`confirm`) |
 | `list_pos_actions` | search the POS endpoints the signed-in user can run: arguments, roles, whether `confirm` is needed, and the dedicated tool to prefer (needs a POS release with the action catalog) |
 | `frappe_run_report` | run a Script/Query report |
 | `tool_help` | the full description of one tool: arguments, refusals, side effects. `tools/list` carries only each tool's first paragraph |
@@ -144,7 +145,7 @@ claude mcp add gunstore-pos-cpa --scope user \
 | `promote_to_item` / `backfill_from_rsr` | RSR catalog row → sellable Item / backfill Item fields (`confirm`) |
 | `fastbound_test_connection` / `boundbook_reconcile` | FB probe / bound-book reconcile (apply needs `confirm`) |
 | `boundbook_mismatches` | dry-run-only bound-book reconcile (read-only; also in cpa mode) |
-| `atf_verify_ffl` / `verify_supplier_ffl` / `reverify_all_ffls` | ATF eZ-Check verifies (`confirm`) |
+| `atf_verify_ffl` / `verify_supplier_ffl` / `reverify_all_ffls` | ATF eZ-Check verifies (only `reverify_all_ffls` needs `confirm`) |
 | `woo_test_connection` / `woo_push_item` / `woo_delist_item` / `woo_reconcile` | store probe / list / delist / reconcile an Item — all take `site: retail` (the only store; writes need `confirm`) |
 | `woo_push_serial` / `woo_delist_serial` | list / delist ONE gun (SKU `item_code::serial`; `site`; `confirm`) |
 | `set_serial_title` | per-gun Woo listing title (writes `Serial No.item_name`; takes effect on next push) |
@@ -195,7 +196,7 @@ claude mcp add gunstore-pos-cpa --scope user \
 |---|---|
 | `crm_find` / `crm_deal` | conversations (deals) and unsorted (leads) by email, name, status, owner, unclaimed, unassigned, or waiting for a reply / one deal with its notes, tasks and customer card (read-only) |
 | `crm_want` | the want list: `list` (read), `add` to a deal's contact, `close` (`confirm`); a fitting arrival gives the owner a task |
-| `crm_lead_action` / `crm_note_task` / `crm_open_order` | convert a lead, close a conversation, change a status or owner / add a note or task / save a deal as a Create Order draft (`confirm`) |
+| `crm_lead_action` / `crm_note_task` / `crm_open_order` | convert a lead, close a conversation, change a status or owner / add a note or task (no confirm) / save a deal as a Create Order draft (`confirm`) |
 | `crm_sell_request` | a gun offered to the store: `card` and `intake` (read), `offer` an amount, `accepted` (`confirm`); books nothing |
 | `crm_deal_hold` | guns held for a deal: `list` (read), `hold` serials, `extend`, `release` (`confirm`) |
 
@@ -221,20 +222,20 @@ claude mcp add gunstore-pos-cpa --scope user \
 |---|---|
 | `refresh_4473_status` / `resolve_4473` | re-check a ticket's 4473 and say the next step / attest a paper 4473 (remote only), redo or abandon (`confirm`) |
 | `fastbound_serial_diff` / `fastbound_serial_fix` / `boundbook_record_fix` | compare guns with the bound book (read-only) / match, apply the differences, push a correction (`confirm`) / retry, link or mark an A&D record FastBound never got (`confirm`) |
-| `verify_customer_ffl` / `ffl_directory_search` | eZ Check a dealer customer's FFL (`confirm`) / search the FFL directory (read-only) |
+| `verify_customer_ffl` / `ffl_directory_search` | eZ Check a dealer customer's FFL (no confirm) / search the FFL directory (read-only) |
 | `firearm_costs` / `correct_firearm` | per-gun cost (read-only) / correct a cost or a mistyped serial (`confirm` + `reason`) |
 | `store_overview` / `receive_goods_preview` | the morning briefing and needs-attention counts / check a receive before booking it (read-only) |
 | `photo_gallery` / `edit_photo_gallery` | a gun's or model's gallery (read-only) / add, reorder, set primary, caption, remove (`confirm` for remove and private files) |
 | `extensions_status` / `manage_extension` | installed extensions and updates (read-only) / refresh, enable, disable, install, two-step update (System Manager; `confirm`) |
 
 ### Shop floor: stocktake, cash drawer, storage locations (POS 1.5.0-beta.15)
-Every write needs `confirm=true`; there is no registration gate (they are the same counter actions the POS pages offer, role-checked per call and audited on the remote connector). Firearms are never adjusted by a stocktake and storage moves touch no stock or books.
+Every write except `inventory_count_scan` and `storage_scan_move` needs `confirm=true`; there is no registration gate (they are the same counter actions the POS pages offer, role-checked per call and audited on the remote connector). Firearms are never adjusted by a stocktake and storage moves touch no stock or books.
 
 | Tool | Purpose |
 |---|---|
 | `inventory_counts` / `inventory_count_state` / `inventory_count_variance` | list stocktakes / one count's scans + expected rows / counted-vs-system variance (read-only; counts + variance are also on the cpa surface) |
 | `inventory_count_create` / `inventory_count_cancel` | start (whole store or scoped) / cancel an open count (`confirm`) |
-| `inventory_count_scan` / `inventory_count_set_qty` / `inventory_count_toggle_serial` / `inventory_count_undo` | record a serial or UPC scan / type a quantity / tick a gun by hand / remove an entry (`confirm`) |
+| `inventory_count_scan` / `inventory_count_set_qty` / `inventory_count_toggle_serial` / `inventory_count_undo` | record a serial or UPC scan (no confirm) / type a quantity / tick a gun by hand / remove an entry (`confirm`) |
 | `inventory_count_finalize` | posts ONE Stock Reconciliation for the non-serialized differences, saves the firearm report (`confirm`; firearms never adjusted) |
 | `cash_drawer_today` / `cash_drawer_preview_close` | the drawer page (expected cash + lines) / what a close WOULD do (read-only) |
 | `cash_drawer_closes` / `cash_drawer_entries` / `cash_drawer_log` / `cash_drawer_weekly` | daily counts / deposits, cash from the bank, expenses, seller payouts / every cash movement with who and the running balance / the Cash Drawer Weekly report (read-only; also on the cpa surface) |
@@ -243,7 +244,7 @@ Every write needs `confirm=true`; there is no registration gate (they are the sa
 | `cash_drawer_undo` / `cash_drawer_record_payout` | cancel an entry or the latest close / change the method of / re-book an old-way seller payment (first payments go through the receipt) (`confirm`; managers) |
 | `storage_map` / `storage_location` / `storage_where` / `storage_unassigned` | the store map (`zones_only` = zone list) / one location's contents / where a serial or item is / unassigned and to-confirm lists (read-only) |
 | `storage_create_zone` / `storage_add_positions` / `storage_set_disabled` | zone management (`confirm`; Stock Manager) |
-| `storage_scan_move` / `storage_undo_move` / `storage_confirm_taken` | assign a gun / put units into a location / undo it / say where sold units came from (`confirm`) |
+| `storage_scan_move` / `storage_undo_move` / `storage_confirm_taken` | assign a gun / put units into a location (no confirm) / undo it / say where sold units came from (`confirm`) |
 
 ### Distributor direct-ship (`tools/distributor.py`)
 | Tool | Purpose |
@@ -319,7 +320,7 @@ so an assistant with two stores connected can check before it writes.
   `ffl_core/api/connector.py` and the Connector Audit Log doctype.
 - A user with **Restrict IP** set cannot use the connector: calls reach the POS from
   the connector (and ultimately from Claude's servers), never from the user's IP.
-- `cpa` mode keeps all three read-only layers. The full surface is **192 tools**
+- `cpa` mode keeps all three read-only layers. The full surface is **193 tools**
   remotely: `upload_attachment` reads a path on the *server* and is never registered
   there. The distributor queue actions never open remotely (the server refuses to start;
   `distributor_create_draft_order` is not one of them and is there);

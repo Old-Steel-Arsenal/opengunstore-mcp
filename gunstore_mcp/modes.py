@@ -21,6 +21,7 @@ exactly wrong in a stock-count/audit context).
 """
 from __future__ import annotations
 
+import contextvars
 import os
 
 from .config import _load_env
@@ -32,6 +33,11 @@ CPA_MODE = "cpa"
 WEB_MODE = "web"
 WEB_SURFACE = "web_ro"
 _VALID_MODES = (FULL_MODE, CPA_MODE, WEB_MODE)
+
+
+# Set while run_steps (steps.py) builds the list the user confirms: tools stop at their
+# confirmation point and the POS client sends nothing but GET.
+listing: contextvars.ContextVar[bool] = contextvars.ContextVar("listing", default=False)
 
 
 class CpaModeRefused(RuntimeError):

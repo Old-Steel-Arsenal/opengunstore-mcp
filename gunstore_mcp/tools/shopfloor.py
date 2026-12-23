@@ -127,7 +127,7 @@ def register(mcp: Any) -> None:
 
     @mcp.tool()
     def inventory_count_scan(
-        count: str, code: str, warehouse: str | None = None, confirm: bool = False
+        count: str, code: str, warehouse: str | None = None
     ) -> Any:
         """Record one scan into an OPEN count: a firearm's serial number (adds that gun
         once; scanning it again changes nothing) or an item's barcode (UPC; adds 1 of that
@@ -135,8 +135,7 @@ def register(mcp: Any) -> None:
         default one). A code that is neither is saved as an unknown barcode.
         Returns {result: serial | already | item | unknown | error, message, entry, ...}.
         result=error means NOTHING was saved (it is a reply, not an exception). `entry`
-        is the row to hand to inventory_count_undo. confirm=true."""
-        require_confirm(f"inventory_count_scan {count} {code}", confirm)
+        is the row to hand to inventory_count_undo. Needs no confirmation."""
         return get_client().call_method(
             _IC + "scan", {"count": count, "code": code, "warehouse": warehouse})
 
@@ -518,7 +517,6 @@ def register(mcp: Any) -> None:
     @mcp.tool()
     def storage_scan_move(
         to_location: str, code: str, qty: float = 1, from_location: str | None = None,
-        confirm: bool = False,
     ) -> Any:
         """Put what was scanned INTO a location — this one call is both "assign a firearm
         to a location" (code = serial number) and "put non-serialized units there" (code =
@@ -530,8 +528,7 @@ def register(mcp: Any) -> None:
         from_location. A location's own name as `code` is refused. Returns {result: serial |
         item | already | choose | error, message, move, ...}; error is a reply (nothing
         moved), and `move` is what storage_undo_move takes. Tracking only — no stock or
-        books change. confirm=true."""
-        require_confirm(f"storage_scan_move {code} -> {to_location}", confirm)
+        books change. Needs no confirmation."""
         return get_client().call_method(_ST + "scan_move", {
             "to_location": to_location, "code": code, "qty": qty,
             "from_location": from_location})

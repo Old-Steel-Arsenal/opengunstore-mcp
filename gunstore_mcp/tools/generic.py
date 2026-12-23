@@ -8,6 +8,7 @@ import time
 from typing import Any
 
 from ..frappe_client import FrappeAPIError, get_client
+from ..steps import Plan
 from ..summaries import FULL_DOCS
 from ..safety import (
     WriteRefused,
@@ -15,6 +16,7 @@ from ..safety import (
     check_method_call_writable,
     check_write_allowed,
     require_confirm,
+    stop_if_listing,
     strip_passwords,
     stripped_note,
 )
@@ -389,6 +391,16 @@ def _query_params(kwargs: dict) -> dict:
     return {k: enc(v) for k, v in kwargs.items()}
 
 
+def _check_docstatus(values: dict) -> None:
+    """Submitting and cancelling have their own, confirmed tools: a docstatus in the
+    values would do either without asking."""
+    if "data" in values:  # Frappe takes it as the whole document, past every check here
+        raise WriteRefused("Refused: 'data' cannot be a field name here.")
+    if values.get("docstatus") not in (None, 0, "0"):
+        raise WriteRefused("Refused: docstatus cannot be set here. Use frappe_submit_document or "
+                           "frappe_cancel_document.")
+
+
 def register(mcp: Any) -> None:
     @mcp.tool()
     def tool_help(name: str) -> Any:
@@ -451,10 +463,12 @@ def register(mcp: Any) -> None:
         A few fields are refused outright rather than stripped — see
         frappe_update_document."""
         check_write_allowed(doctype)
+        _check_docstatus(values)
         # BEFORE strip_passwords, always: afterwards the credential fields are
         # already gone and the refusal would quietly become a strip.
         check_fields_writable(doctype, values)
         clean, stripped = strip_passwords(doctype, values)
+        stop_if_listing(f"create draft {doctype}")
         return stripped_note(get_client().create_document(doctype, clean), stripped)
 
     @mcp.tool()
@@ -466,8 +480,10 @@ def register(mcp: Any) -> None:
         fields — those decide whether a real firearm reaches the real
         marketplace, so they are a Desk change by a person."""
         check_write_allowed(doctype)
+        _check_docstatus(values)
         check_fields_writable(doctype, values)  # before strip_passwords
         clean, stripped = strip_passwords(doctype, values)
+        stop_if_listing(f"update {doctype} {name}")
         return stripped_note(get_client().update_document(doctype, name, clean), stripped)
 
     @mcp.tool()
@@ -483,7 +499,8 @@ def register(mcp: Any) -> None:
     @mcp.tool()
     def frappe_submit_document(doctype: str, name: str, confirm: bool = False) -> Any:
         """Submit a draft document (docstatus 0 -> 1). Requires confirm=true —
-        submitting can fire side effects (e.g. a FastBound push on FFL Acquisition)."""
+        submitting can fire side effects (e.g. a FastBound push on FFL Acquisition).
+        Several at once: run_steps, which the user confirms once."""
         check_write_allowed(doctype)
         require_confirm(f"submit {doctype} {name}", confirm)
         return get_client().submit_document(doctype, name)
@@ -532,10 +549,40 @@ def register(mcp: Any) -> None:
             raise WriteRefused(f"Refused: '{method}' through frappe_run_method: {refusal}")
         if _needs_confirm(method):
             require_confirm(f"run_method {method}", confirm)
+        stop_if_listing(f"run_method {method}")
         client = get_client()
         if _method_verb(client, method) == "GET":
             return client.get_method(method, _query_params(kwargs or {}))
         return client.call_method(method, kwargs)
+
+    @mcp.tool()
+    def run_steps(steps: list[dict], confirm: bool = False) -> Any:
+        """Run several writes as one list the user confirms ONCE. Use it whenever the user
+        has agreed to more than one write that can be in a list: submitting documents,
+        moving guns to another model, receiving, dispositions, recording payments, website
+        listings. The user sees every step with its document, serials and amounts.
+
+        steps: [{tool, arguments}], at most 30, run in order; the first failure stops the
+        list and the error says what is done and what is not. Never resend a done step.
+        tool is one of frappe_create_document, frappe_update_document,
+        frappe_submit_document, record_payment, gb_record_payment, receive_goods,
+        distributor_receive (with items), dispose_order, dispose_web_order,
+        gb_dispose_order, woo_push_item, woo_delist_item, woo_push_serial,
+        woo_delist_serial, or frappe_run_method for
+        ffl_integrations.fastbound.importer.reassign_serial_to_item and
+        ffl_core.api.receive_goods.create_item. Everything else is confirmed on its own:
+        card charges and refunds, delete and cancel, mail to customers, the 4473 manager
+        override, serial or cost corrections, extensions.
+
+        A text argument can use an earlier step's result: {"doctype": "Sales Invoice",
+        "name": "{{1.name}}"} submits what step 1 created. Do the reads first: nothing in
+        the list can be decided along the way.
+
+        No step starts after 100 seconds; send the rest as a new list. Keep slow
+        steps (receive_goods, distributor_receive) in short lists. confirm=true."""
+        plan = Plan(steps)
+        require_confirm(plan.text, confirm)
+        return plan.run()
 
     @mcp.tool()
     def frappe_run_report(report_name: str, filters: dict | list | None = None) -> Any:

@@ -38,7 +38,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from . import __version__, audit, safety, skills, summaries
+from . import __version__, audit, safety, skills, steps, summaries
 from .auth import FrappeTokenVerifier
 from .frappe_client import FrappeAPIError
 from .config import HTTP, get_config, get_transport, store_host
@@ -160,19 +160,6 @@ class GunstoreMCP(MCPServer):
             request_state=json.dumps({"tool": name, "actions": actions}))
 
 
-def _audited(fn, name: str, surface: str, args: tuple, kwargs: dict, record: dict | None = None):
-    """Run one tool call inside its audit record (see audit.py). `record`, when
-    given, is what the record keeps of the arguments instead of the arguments."""
-    log = audit.start(name, surface, kwargs if record is None else record)
-    try:
-        result = fn(*args, **kwargs)
-    except Exception as e:
-        audit.finish(log, name, surface, error=f"{type(e).__name__}: {e}")
-        raise
-    audit.finish(log, name, surface)
-    return result
-
-
 class ThreadedMCP:
     """Remote registration wrapper: every sync tool runs in a worker thread,
     inside an audit record.
@@ -197,7 +184,7 @@ class ThreadedMCP:
             @functools.wraps(fn)
             async def threaded(*a, **kw):
                 return await anyio.to_thread.run_sync(functools.partial(
-                    _audited, fn, fn.__name__, self._surface, a, kw))
+                    audit.audited, fn, fn.__name__, self._surface, a, kw))
 
             # MCPServer builds the schema from the signature and resolves string
             # annotations against the function's globals; hand it the resolved
@@ -218,6 +205,8 @@ def register_tools(mcp, mode: str | None = None) -> None:
     if mode not in (FULL_MODE, CPA_MODE):
         raise RuntimeError(f"Unknown server mode {mode!r}.")
     summaries.FULL_DOCS.clear()
+    summaries.TOOLS.clear()
+    steps.AUDIT_SURFACE = mode if isinstance(mcp, ThreadedMCP) else None
     base = summaries.SummarizedMCP(mcp)
     target = base if mode == FULL_MODE else FilteredMCP(base, CPA_TOOL_NAMES)
     generic.register(target)
@@ -302,6 +291,9 @@ def _instructions(mode: str) -> str | None:
     help_line = ("Tool descriptions are summaries: before the first call of a tool whose "
                  "description ends in [more: tool_help], read its arguments and rules with "
                  "tool_help.")
+    if mode == FULL_MODE:
+        help_line += (" When the user has agreed to more than one write, send them together "
+                      "with run_steps: they confirm the whole list once.")
     store = store_host()
     if not store:
         return help_line

@@ -20,6 +20,8 @@ MORE_MARK = " [more: tool_help]"
 # tool name -> full docstring, for the tools this process registered. Reset by
 # register_tools, so a test that builds several surfaces sees only the last one.
 FULL_DOCS: dict[str, str] = {}
+# tool name -> its function, for run_steps (steps.py). Same lifetime.
+TOOLS: dict[str, Any] = {}
 
 
 def split(doc: str | None) -> tuple[str, str]:
@@ -62,6 +64,7 @@ class SummarizedMCP:
         def deco(fn):
             summary, full = split(fn.__doc__)
             FULL_DOCS[fn.__name__] = full
+            TOOLS[fn.__name__] = fn
             return self._mcp.tool(*args, description=summary, **kwargs)(fn)
 
         return deco

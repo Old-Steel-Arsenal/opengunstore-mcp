@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from http.cookiejar import DefaultCookiePolicy
 from typing import Any
 from urllib.parse import quote, urljoin
@@ -58,6 +59,26 @@ def backend_headers(bearer: str) -> dict:
 class RemoteAuthMissing(RuntimeError):
     """The remote (http) server was asked to act without the user's token, or
     to do something only the local server may do."""
+
+
+# A dotted path (or a Server Script's API name). Anything else in it would be read as part
+# of the URL: "../resource/X", "x.y?a=1" and "x%2ey" reach endpoints under another name
+# than the one the guards checked.
+METHOD_NAME = re.compile(r"[\w-]+(\.[\w-]+)*", re.ASCII)
+
+
+def _method_path(method: str) -> str:
+    if not METHOD_NAME.fullmatch(method or ""):
+        raise ValueError(f"{method!r} is not a method name (a dotted path).")
+    return f"/api/method/{method}"
+
+
+def _doctype(doctype: str) -> str:
+    """The doctype as one URL segment. A "/" would name a document as well, encoded or not
+    (the server decodes it before routing), and a POST there runs a document method."""
+    if "/" in doctype or doctype in (".", ".."):
+        raise ValueError(f"{doctype!r} is not a doctype.")
+    return quote(doctype, safe="")
 
 
 class FrappeAPIError(RuntimeError):
@@ -147,6 +168,10 @@ class FrappeClient:
         if listing.get() and method != "GET":
             raise RuntimeError(f"{path} would run before the user confirmed the list: call this "
                                "tool on its own.")
+        for sent in (params, json_body):
+            if isinstance(sent, dict) and "cmd" in sent:
+                # Frappe runs the method named there and ignores the URL.
+                raise ValueError("'cmd' cannot be an argument or a field name.")
         url = urljoin(self.base_url + "/", path.lstrip("/"))
         resp = self.session.request(
             method, url,
@@ -193,7 +218,7 @@ class FrappeClient:
 
     @staticmethod
     def _res(doctype: str, name: str | None = None) -> str:
-        base = f"/api/resource/{quote(doctype)}"
+        base = f"/api/resource/{_doctype(doctype)}"
         return f"{base}/{quote(str(name), safe='')}" if name is not None else base
 
     # -------------------------------------------------- resource ops
@@ -230,7 +255,7 @@ class FrappeClient:
     def call_method(self, method: str, kwargs: dict | None = None, *,
                     timeout: int | None = None) -> Any:
         self._cpa_check_method(method)
-        return self._request("POST", f"/api/method/{method}", json_body=kwargs or {},
+        return self._request("POST", _method_path(method), json_body=kwargs or {},
                              timeout=timeout)
 
     def get_method(self, method: str, params: dict | None = None, *,
@@ -240,7 +265,7 @@ class FrappeClient:
         A list or dict goes as its JSON: Frappe keeps one value per query name, so a list sent as repeated
         names would arrive as its first item alone."""
         self._cpa_check_method(method)
-        return self._request("GET", f"/api/method/{method}",
+        return self._request("GET", _method_path(method),
                              params={k: json.dumps(v) if isinstance(v, (list, dict)) else v
                                      for k, v in (params or {}).items() if v is not None},
                              timeout=timeout)
@@ -310,7 +335,7 @@ class FrappeClient:
         """Return the doctype's fields incl. custom fields. Prefer v2 meta (which
         merges custom fields); fall back to DocType.fields + Custom Field query."""
         try:
-            fields = _normalize_fields(self._request("GET", f"/api/v2/doctype/{quote(doctype)}/meta"))
+            fields = _normalize_fields(self._request("GET", f"/api/v2/doctype/{_doctype(doctype)}/meta"))
             if fields:
                 return fields
         except FrappeAPIError:

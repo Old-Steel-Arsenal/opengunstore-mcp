@@ -7,7 +7,7 @@ import re
 import time
 from typing import Any
 
-from ..frappe_client import FrappeAPIError, get_client
+from ..frappe_client import METHOD_NAME, FrappeAPIError, get_client
 from ..steps import Plan
 from ..summaries import FULL_DOCS
 from ..safety import (
@@ -36,7 +36,9 @@ _DESTRUCTIVE_METHOD = re.compile(
     r"(delete|destroy|drop|truncate|wipe|reset|purge|cancel|void|refund"
     r"|force|remove|rename|bulk|import"
     r"|dispose|push|charge|consolidate"
-    r"|ship|settle|return|onboard|receive|sold)",
+    r"|ship|settle|return|onboard|receive|sold"
+    # Frappe's own ways to change a document's state, under whatever module re-exports them.
+    r"|discard|apply_workflow|run_doc_method|runserverobj)",
     re.I,
 )
 
@@ -228,6 +230,22 @@ _BLOCKED_GENERIC_METHODS = {
     "frappe.model.rename_doc.rename_doc",
 }
 
+# The same, by function name: Frappe runs a whitelisted function under any module that
+# imports it. savedocs saves, submits or cancels, by its `action`; update_event sets any two
+# fields of any document; get_password and generate_keys return a credential.
+_BLOCKED_FUNCTIONS = {"savedocs", "execute_code", "update_event", "get_password",
+                      "generate_keys"}
+_BLOCKED_GENERIC_METHODS.add("frappe.email.inbox.set_value")  # re-exports frappe.client's
+
+# Whitelisted controller methods of every document (frappe/model/document.py), as
+# run_doc_method would call them.
+_DOCUMENT_MUTATORS = {"save", "insert", "submit", "cancel", "discard", "delete", "rename"}
+# Arguments through which an endpoint runs another method by name (make_mapped_doc, search).
+# Endpoints that do so: one inside another would hide the method that really runs.
+_DISPATCHERS = {"make_mapped_doc", "map_docs", "run_doc_method", "runserverobj", "search_link",
+                "search_widget", "get_all_nodes"}
+_METHOD_ARGUMENTS = ("method", "query", "tree_method")
+
 # Endpoints frappe_run_method must never reach, and list_pos_actions never lists: the
 # customer-signing chain, terminal pairing, staff PIN/lock, extension sideloading, the
 # connector's own audit/identity/OAuth endpoints, the raw 4473 PDF, and guest webhooks.
@@ -288,7 +306,7 @@ def _needs_confirm(method: str) -> bool:
 
 def _blocked_reason(method: str, row: dict | None = None) -> str | None:
     """Why frappe_run_method will not run this method, or None if it will."""
-    if method in _BLOCKED_GENERIC_METHODS:
+    if method in _BLOCKED_GENERIC_METHODS or method.rsplit(".", 1)[-1] in _BLOCKED_FUNCTIONS:
         return "generic Frappe mutator; use the frappe_*_document tools"
     if method in _NEVER_VIA_MCP or method.startswith(_NEVER_VIA_MCP_PREFIXES):
         return "never callable through the MCP (credential, signing, webhook or audit endpoint)"
@@ -311,8 +329,34 @@ def _empty_list(value: Any) -> bool:
     return value is None or (isinstance(value, str) and value.strip() in ("", "[]")) or value == []
 
 
+def _inner_methods(kwargs: dict) -> list[str]:
+    """Methods this call would run by name on top of its own."""
+    return [v.strip() for k in _METHOD_ARGUMENTS
+            if isinstance(v := kwargs.get(k), str) and "." in v and METHOD_NAME.fullmatch(v.strip())]
+
+
+def _target(kwargs: dict) -> str:
+    """The document run_doc_method acts on: dt and dn, or the whole document in docs."""
+    if kwargs.get("dt"):
+        return f"{kwargs['dt']} {kwargs.get('dn') or ''}".strip()
+    docs = kwargs.get("docs")
+    try:
+        docs = json.loads(docs) if isinstance(docs, str) else docs
+    except ValueError:
+        docs = None
+    return f"{docs.get('doctype')} {docs.get('name')}" if isinstance(docs, dict) else "an unnamed document"
+
+
 def _argument_refusal(method: str, kwargs: dict) -> str | None:
     """Calls the bare path must not make: the dedicated tool does them safely."""
+    if method.rsplit(".", 1)[-1] in ("run_doc_method", "runserverobj") \
+            and str(kwargs.get("method") or "").strip().lower() in _DOCUMENT_MUTATORS:
+        return "use the frappe_*_document tools."
+    for inner in _inner_methods(kwargs):
+        blocked = ("one dispatcher inside another; call the method itself"
+                   if inner.rsplit(".", 1)[-1] in _DISPATCHERS else None) or _blocked_reason(inner) or _argument_refusal(inner, {})
+        if blocked:
+            return f"it would run '{inner}': {blocked}"
     if method == "ffl_integrations.distributor.receive_bridge.receive_from_do":
         return ("it books every serial the pre-filled payload echoes, not the ones read "
                 "off the guns. Use distributor_receive.")
@@ -530,6 +574,8 @@ def register(mcp: Any) -> None:
         Methods whose name implies a destructive action — or that are on the
         explicit high-consequence list — require confirm=true. GET-only endpoints
         (per the action catalog) are sent as GET with kwargs as query arguments."""
+        if not METHOD_NAME.fullmatch(method):
+            raise WriteRefused(f"Refused: {method!r} is not a method name (a dotted path).")
         # run_method is the escape hatch around the structured CRUD guards, so
         # the never-writable rule has to be enforced here too — by field name,
         # since there is no document body to inspect.
@@ -547,8 +593,11 @@ def register(mcp: Any) -> None:
         refusal = _argument_refusal(method, kwargs or {})
         if refusal:
             raise WriteRefused(f"Refused: '{method}' through frappe_run_method: {refusal}")
-        if _needs_confirm(method):
-            require_confirm(f"run_method {method}", confirm)
+        inner = [m for m in _inner_methods(kwargs or {}) if _needs_confirm(m)]
+        if _needs_confirm(method) or inner:
+            if method.rsplit(".", 1)[-1] in ("run_doc_method", "runserverobj"):
+                inner = [f"{(kwargs or {}).get('method')} on {_target(kwargs or {})}"]
+            require_confirm(" -> ".join([f"run_method {method}", *inner]), confirm)
         stop_if_listing(f"run_method {method}")
         client = get_client()
         if _method_verb(client, method) == "GET":

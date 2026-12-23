@@ -364,10 +364,9 @@ def register(mcp: Any) -> None:
             ))
 
     @mcp.tool()
-    def atf_verify_ffl(ffl_number: str, confirm: bool = False) -> Any:
+    def atf_verify_ffl(ffl_number: str) -> Any:
         """Live-verify an FFL number via ATF EZ Check and upsert an ATF FFL Record.
-        Creates/updates a record, so requires confirm=true."""
-        require_confirm(f"atf_verify_ffl {ffl_number}", confirm)
+        Creates/updates that record; needs no confirmation."""
         return get_client().call_method(
             "ffl_integrations.atf.ez_check.lookup_and_create", {"ffl_number": ffl_number}
         )
@@ -553,10 +552,9 @@ def register(mcp: Any) -> None:
     # push_serial_to_fastbound moved to compliance.fastbound_serial_fix(action="push").
 
     @mcp.tool()
-    def verify_supplier_ffl(supplier_name: str, confirm: bool = False) -> Any:
+    def verify_supplier_ffl(supplier_name: str) -> Any:
         """Live ATF EZ Check on a Supplier's FFL and update that supplier's
-        verification status/fields. confirm=true (it writes to the Supplier)."""
-        require_confirm(f"verify_supplier_ffl {supplier_name}", confirm)
+        verification status/fields. Needs no confirmation."""
         return get_client().call_method(
             "ffl_integrations.atf.ez_check_api.verify_supplier_ffl",
             {"supplier_name": supplier_name},

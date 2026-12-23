@@ -46,6 +46,9 @@ WRITES = {
         {"item_code": "I", "location": "A1", "qty": 2}, ST + "confirm_taken"),
 }
 
+# Owner decision (B, run_steps): a scan and a storage move run without asking.
+NO_CONFIRM = {"inventory_count_scan", "storage_scan_move"}
+
 
 class FakeMCP:
     def __init__(self):
@@ -110,7 +113,7 @@ class Surface(ShopfloorBase):
         })
 
     def test_no_tool_registration_gate(self):
-        """Owner decision: registered by default, confirm on every write. A gate
+        """Owner decision: registered by default, confirm on every write but NO_CONFIRM. A gate
         env var would have to extend test_doc_counts._count()/_live(); there is none."""
         self.assertFalse([n for n in dir(shopfloor) if n.endswith("_ENV")])
 
@@ -118,6 +121,8 @@ class Surface(ShopfloorBase):
 class ConfirmGate(ShopfloorBase):
     def test_every_write_refuses_without_confirm_and_never_calls_the_pos(self):
         for name, (kwargs, _method) in WRITES.items():
+            if name in NO_CONFIRM:
+                continue
             with self.subTest(tool=name):
                 with self.assertRaises(WriteRefused):
                     self.tool(name)(**kwargs)
@@ -129,7 +134,7 @@ class ConfirmGate(ShopfloorBase):
         for name, (kwargs, method) in WRITES.items():
             with self.subTest(tool=name):
                 self.client.calls.clear()
-                self.tool(name)(**kwargs, confirm=True)
+                self.tool(name)(**kwargs, **({} if name in NO_CONFIRM else {"confirm": True}))
                 self.assertEqual([c[1] for c in self.client.calls], [method])
 
     def test_every_write_method_is_gated_for_the_bare_run_method_path_too(self):
@@ -189,7 +194,7 @@ class InventoryCount(ShopfloorBase):
             "include_custody": 0, "notes": "n"})
 
     def test_scan_and_entries_kwargs(self):
-        self.tool("inventory_count_scan")("C1", "0123", warehouse="W", confirm=True)
+        self.tool("inventory_count_scan")("C1", "0123", warehouse="W")
         self.tool("inventory_count_set_qty")("C1", "I", "W", 0, confirm=True)
         self.tool("inventory_count_toggle_serial")("C1", "SN1", False, confirm=True)
         self.tool("inventory_count_undo")("E1", confirm=True)
@@ -396,7 +401,7 @@ class Storage(ShopfloorBase):
         self.assertEqual(self.client.calls, [])
 
     def test_move_undo_confirm_taken(self):
-        self.tool("storage_scan_move")("A1", "0123", qty=4, from_location="B2", confirm=True)
+        self.tool("storage_scan_move")("A1", "0123", qty=4, from_location="B2")
         self.tool("storage_undo_move")("SM-1", confirm=True)
         self.tool("storage_confirm_taken")("I", "A1", 2, confirm=True)
         self.assertEqual([c[2] for c in self.client.calls], [

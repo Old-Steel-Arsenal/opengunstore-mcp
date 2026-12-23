@@ -270,9 +270,7 @@ class CuratedTools(unittest.TestCase):
 	# ------------------------------------ C: compliance / FastBound (confirm)
 
 	def test_verify_supplier_ffl(self):
-		with self.assertRaises(WriteRefused):
-			self.tools["verify_supplier_ffl"]("SUP")
-		self.tools["verify_supplier_ffl"]("SUP", confirm=True)
+		self.tools["verify_supplier_ffl"]("SUP")
 		self.assertEqual(self._last(), (
 			"call_method", "ffl_integrations.atf.ez_check_api.verify_supplier_ffl",
 			{"supplier_name": "SUP"},

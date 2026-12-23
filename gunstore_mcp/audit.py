@@ -21,7 +21,7 @@ from typing import Any
 
 from .config import get_config
 from .frappe_client import RemoteAuthMissing, backend_headers, remote_session
-from .safety import _CREDENTIAL_NAME
+from .safety import _CREDENTIAL_NAME, ConfirmationNeeded, WriteRefused
 
 LOG = "/api/method/ffl_core.api.connector.log_connector_call"
 logger = logging.getLogger(__name__)
@@ -125,3 +125,20 @@ def finish(log: str, tool: str, surface: str, error: str | None = None) -> None:
             logger.warning("audit: could not close %s for %s", log, tool)
 
     _submit(close)
+
+
+def audited(fn, name: str, surface: str, args: tuple, kwargs: dict, record: dict | None = None):
+    """Run one tool call inside its audit record. `record`, when given, is what
+    the record keeps of the arguments instead of the arguments."""
+    log = start(name, surface, kwargs if record is None else record)
+    try:
+        result = fn(*args, **kwargs)
+    except Exception as e:
+        text = str(e)
+        if isinstance(e, (ConfirmationNeeded, WriteRefused)):
+            # run_steps puts its whole list below the first line: customers, serials.
+            text = text.split("\n", 1)[0]
+        finish(log, name, surface, error=f"{type(e).__name__}: {text}")
+        raise
+    finish(log, name, surface)
+    return result

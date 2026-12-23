@@ -24,6 +24,7 @@ from .modes import (
     CPA_SETTINGS_READ_BLOCKLIST,
     CpaModeRefused,
     get_mode,
+    listing,
 )
 
 
@@ -143,6 +144,9 @@ class FrappeClient:
     # -------------------------------------------------- HTTP plumbing
     def _request(self, method: str, path: str, *, params: dict | None = None,
                  json_body: Any = None, timeout: int | None = None) -> Any:
+        if listing.get() and method != "GET":
+            raise RuntimeError(f"{path} would run before the user confirmed the list: call this "
+                               "tool on its own.")
         url = urljoin(self.base_url + "/", path.lstrip("/"))
         resp = self.session.request(
             method, url,

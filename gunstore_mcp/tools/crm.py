@@ -8,9 +8,9 @@ wait for a reply (``crm_find`` unclaimed=true, waiting_for_reply=true). Who is a
 a lead converted to a deal keeps no owner, so "unassigned mail" is ``crm_find`` unassigned=true, never a lead search.
 
 Reads: ``crm_find``, ``crm_deal``, ``crm_want`` with action="list", ``crm_sell_request`` card and intake,
-``crm_deal_hold`` list. Writes need ``confirm=true``: ``crm_lead_action``, ``crm_note_task``,
+``crm_deal_hold`` list. Writes need ``confirm=true``: ``crm_lead_action``,
 ``crm_open_order``, ``crm_want`` add and close, ``crm_sell_request`` offer and accepted, ``crm_deal_hold``
-hold, extend and release. A deal never sells anything: ``crm_open_order`` saves a Create Order draft and
+hold, extend and release; ``crm_note_task`` needs none. A deal never sells anything: ``crm_open_order`` saves a Create Order draft and
 someone finishes the sale on that page, with its usual checks. A sell request never buys anything either:
 the gun enters stock only when staff submit the Trade-in at the register once it is in the store.
 ``crm_find`` leaves out the store's other mail (senders who are not customers) unless asked. ``crm_deal`` and ``crm_open_order``'s customer
@@ -165,15 +165,14 @@ def register(mcp: Any) -> None:
     @mcp.tool()
     def crm_note_task(what: Literal["note", "task"], kind: Literal["lead", "deal"], name: str, title: str,
                       content: str | None = None, assigned_to: str | None = None, due_date: str | None = None,
-                      priority: Literal["Low", "Medium", "High"] = "Medium", confirm: bool = False) -> Any:
+                      priority: Literal["Low", "Medium", "High"] = "Medium") -> Any:
         """Add a note or a task to a lead or deal. A task can name who it is for and a due date. Sends
-        nothing to the customer. Requires confirm=true."""
+        nothing to the customer and needs no confirmation."""
         if not title.strip():
             raise ValueError("A note or task needs a title.")
         if what == "note" and (assigned_to or due_date):
             raise ValueError("A note has no assignee or due date: use what='task'.")
         doctype = DOCTYPE[kind]
-        require_confirm(f"crm_note_task {what} on {doctype} {name}", confirm)
         client = get_client()
         if what == "note":
             values = {"title": title, "content": content or "", "reference_doctype": doctype,

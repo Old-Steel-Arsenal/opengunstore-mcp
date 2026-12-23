@@ -36,7 +36,6 @@ class CRMTools(unittest.TestCase):
 
     def test_every_write_needs_confirm(self):
         for tool, kwargs in (("crm_lead_action", {"action": "convert", "name": "L"}),
-                             ("crm_note_task", {"what": "note", "kind": "deal", "name": "D", "title": "T"}),
                              ("crm_open_order", {"deal": "D"}),
                              ("crm_want", {"action": "add", "deal": "D", "keywords": "P228"}),
                              ("crm_want", {"action": "close", "name": "WANT-00001"}),
@@ -109,10 +108,10 @@ class CRMTools(unittest.TestCase):
                 self.t["crm_lead_action"](**kwargs)
 
     def test_note_and_task(self):
-        self.t["crm_note_task"](what="note", kind="deal", name="D", title="T", content="C", confirm=True)
+        self.t["crm_note_task"](what="note", kind="deal", name="D", title="T", content="C")
         self.client.create_document.assert_called_with(crm.NOTE, {"title": "T", "content": "C",
                                                                   "reference_doctype": crm.DEAL, "reference_docname": "D"})
-        self.t["crm_note_task"](what="task", kind="lead", name="L", title="T", assigned_to="u", due_date="2026-12-01", confirm=True)
+        self.t["crm_note_task"](what="task", kind="lead", name="L", title="T", assigned_to="u", due_date="2026-12-01")
         values = self.client.create_document.call_args.args[1]
         self.assertEqual((values["assigned_to"], values["due_date"], values["status"]), ("u", "2026-12-01", "Todo"))
         with self.assertRaises(ValueError):

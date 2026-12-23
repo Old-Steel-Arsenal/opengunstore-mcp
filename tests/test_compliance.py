@@ -123,6 +123,8 @@ class Surface(Base):
 
     def test_every_write_refuses_without_confirm_and_never_calls_the_pos(self):
         for name, (kwargs, _m) in WRITES.items():
+            if name == "verify_customer_ffl":  # an eZ Check runs without asking
+                continue
             with self.subTest(tool=name):
                 with self.assertRaises(WriteRefused):
                     self.tool(name)(**kwargs)
@@ -132,7 +134,7 @@ class Surface(Base):
         for name, (kwargs, method) in WRITES.items():
             with self.subTest(tool=name):
                 self.client.calls.clear()
-                self.tool(name)(**kwargs, confirm=True)
+                self.tool(name)(**kwargs, **({} if name == "verify_customer_ffl" else {"confirm": True}))
                 self.assertEqual(self.methods(), [method])
 
     @unittest.skipUnless(P4 + "attest_paper_4473" in generic._ALWAYS_CONFIRM_METHODS,
@@ -290,7 +292,7 @@ class LicencesAndCorrections(Base):
         ])
 
     def test_verify_customer_payload(self):
-        self.tool("verify_customer_ffl")("Dealer A", confirm=True)
+        self.tool("verify_customer_ffl")("Dealer A")
         self.assertEqual(self.payloads(), [{"customer_name": "Dealer A"}])
 
     def test_correct_payloads(self):

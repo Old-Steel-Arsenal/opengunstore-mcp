@@ -8,6 +8,7 @@ import time
 from typing import Any
 
 from ..frappe_client import METHOD_NAME, FrappeAPIError, get_client
+from ..modes import listing
 from ..steps import Plan
 from ..summaries import FULL_DOCS
 from ..safety import (
@@ -42,17 +43,8 @@ _DESTRUCTIVE_METHOD = re.compile(
     re.I,
 )
 
-# High-consequence whitelisted writes whose LAST path segment carries no
-# destructive verb, so the regex above cannot see them (review q2, run
-# 2026-07-16-mcp-cpa-mode; symmetry sweep in PR #4 review). Gated by EXACT
-# dotted name — list names one by one, no prefixes or wildcards.
-# "update"/"create"/"set"/"add"/"record" are deliberately not regex verbs
-# (they would over-gate half of Frappe's read-adjacent surface).
-# Inclusion criterion: a whitelisted method that books money, moves stock, or
-# flips a compliance/tax state, and whose bare frappe_run_method call would
-# otherwise pass ungated. Curated wrappers remain the primary gate; this set
-# is the backstop for the expert bare path — when a new server write ships,
-# check it against this criterion.
+# frappe_run_method asks before every method it cannot tell is a read (_needs_confirm), so a
+# new write needs no entry here. These ask whatever their name or the catalog says.
 _ALWAYS_CONFIRM_METHODS = {
     # The range board's writes (osa_range extension; tools/range_board.py WRITE_METHODS).
     "osa_range.api.board.create_booking",
@@ -212,6 +204,12 @@ _ALWAYS_CONFIRM_METHODS = {
     "frappe.core.doctype.communication.email.make",
 }
 
+# A read by its name. Anything else is one only if METHOD_READS lists it, or the POS answers
+# it on GET alone (Frappe rolls a GET back).
+_READ_NAME = re.compile(r"(get|list|find|search|preview|read)(_(?!or_|and_)\w+)?")
+# Named like a read, but they save something.
+_READ_NAMED_WRITES = {"get_memberships", "get_variant", "get_quotation_url"}
+
 # Frappe globally whitelists these generic mutators at /api/method — reaching
 # them via frappe_run_method would bypass the structured CRUD guards (denylist,
 # password-strip, confirm). Refuse them and point at the guarded tools.
@@ -290,18 +288,30 @@ _ACTIONS_MAX = 100
 # in gunstore_mcp/catalog.py so every tool module can feed them. Optional: without it the
 # listing still carries confirm/blocked, the two fields that decide what a call does.
 try:
-    from ..catalog import METHOD_NOTES, METHOD_SWITCH, METHOD_TO_TOOL
+    from ..catalog import METHOD_NOTES, METHOD_READS, METHOD_SWITCH, METHOD_TO_TOOL
 except ImportError:  # catalog.py not added yet
     METHOD_TO_TOOL: dict[str, str] = {}
     METHOD_NOTES: dict[str, str] = {}
     METHOD_SWITCH: dict[str, str] = {}
+    METHOD_READS: frozenset[str] = frozenset()
 
 
-def _needs_confirm(method: str) -> bool:
+def _needs_confirm(method: str, get_only: bool = False) -> bool:
     """The confirm predicate of frappe_run_method, shared with list_pos_actions so the
-    listing and the call can never disagree."""
-    return (method in _ALWAYS_CONFIRM_METHODS
-            or bool(_DESTRUCTIVE_METHOD.search(method.rsplit(".", 1)[-1])))
+    listing and the call can never disagree. get_only: what the action catalog says."""
+    name = method.rsplit(".", 1)[-1]
+    if (method in _ALWAYS_CONFIRM_METHODS or name in _READ_NAMED_WRITES
+            or _DESTRUCTIVE_METHOD.search(name)):
+        return True
+    return not (get_only or method in METHOD_READS or _READ_NAME.fullmatch(name))
+
+
+def _asks(client: Any, method: str) -> bool:
+    """_needs_confirm, looking the method up in the catalog only where that decides. That
+    lookup is a POST, which building a run_steps list may not send: there it asks."""
+    if not _needs_confirm(method) or _needs_confirm(method, get_only=True):
+        return _needs_confirm(method)
+    return listing.get() or _method_verb(client, method) != "GET"
 
 
 def _blocked_reason(method: str, row: dict | None = None) -> str | None:
@@ -379,7 +389,7 @@ def _argument_refusal(method: str, kwargs: dict) -> str | None:
 def _annotate(row: dict) -> dict:
     method = row.get("method") or ""
     out = {k: v for k, v in row.items() if k != "guest"}
-    out["confirm"] = _needs_confirm(method)
+    out["confirm"] = _needs_confirm(method, get_only=_get_only(row))
     blocked = _blocked_reason(method, row)
     if blocked:
         out["blocked"] = blocked
@@ -405,6 +415,12 @@ _VERB_TTL = 600.0
 _VERB_CACHE: dict[str, tuple[float, str]] = {}
 
 
+def _get_only(row: Any) -> bool:
+    http = row.get("http") if isinstance(row, dict) else None
+    verbs = {str(v).upper() for v in ([http] if isinstance(http, str) else http or [])}
+    return "GET" in verbs and "POST" not in verbs
+
+
 def _method_verb(client: Any, method: str) -> str:
     """'GET' when the catalog lists the method as GET-only, else 'POST' (also on a POS
     without the catalog, or when the method is not listed)."""
@@ -418,9 +434,7 @@ def _method_verb(client: Any, method: str) -> str:
             return "POST"  # transient or permission error: do not pin it for 10 minutes
         result = None
     row = result[0] if isinstance(result, list) and result else result
-    http = row.get("http") if isinstance(row, dict) else None
-    verbs = {str(v).upper() for v in ([http] if isinstance(http, str) else http or [])}
-    verb = "GET" if "GET" in verbs and "POST" not in verbs else "POST"
+    verb = "GET" if _get_only(row) else "POST"
     _VERB_CACHE[method] = (time.monotonic(), verb)
     return verb
 
@@ -571,9 +585,10 @@ def register(mcp: Any) -> None:
         backfill_condition_attributes -> woo_store_maintenance, request_agreement
         without deliver email/tablet/none -> agreement_request,
         sync_in_stock_from_boundbook applied with no item_ids -> boundbook_reconcile).
-        Methods whose name implies a destructive action — or that are on the
-        explicit high-consequence list — require confirm=true. GET-only endpoints
-        (per the action catalog) are sent as GET with kwargs as query arguments."""
+        Every method needs confirm=true unless it is known to be a read: by its name
+        (get_, list_, find_, search_, preview_, read_), because the action catalog says it
+        answers only GET, or from a list of the POS's other reads. GET-only endpoints are
+        sent as GET with kwargs as query arguments."""
         if not METHOD_NAME.fullmatch(method):
             raise WriteRefused(f"Refused: {method!r} is not a method name (a dotted path).")
         # run_method is the escape hatch around the structured CRUD guards, so
@@ -593,13 +608,13 @@ def register(mcp: Any) -> None:
         refusal = _argument_refusal(method, kwargs or {})
         if refusal:
             raise WriteRefused(f"Refused: '{method}' through frappe_run_method: {refusal}")
-        inner = [m for m in _inner_methods(kwargs or {}) if _needs_confirm(m)]
-        if _needs_confirm(method) or inner:
+        client = get_client()
+        inner = [m for m in _inner_methods(kwargs or {}) if _asks(client, m)]
+        if inner or _asks(client, method):
             if method.rsplit(".", 1)[-1] in ("run_doc_method", "runserverobj"):
                 inner = [f"{(kwargs or {}).get('method')} on {_target(kwargs or {})}"]
             require_confirm(" -> ".join([f"run_method {method}", *inner]), confirm)
         stop_if_listing(f"run_method {method}")
-        client = get_client()
         if _method_verb(client, method) == "GET":
             return client.get_method(method, _query_params(kwargs or {}))
         return client.call_method(method, kwargs)

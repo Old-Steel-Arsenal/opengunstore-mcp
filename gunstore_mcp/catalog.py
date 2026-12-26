@@ -6,6 +6,7 @@ registered and that its module really calls the method.
 METHOD_NOTES: argument-dependent behaviour a listing row cannot show.
 METHOD_SWITCH: methods whose dedicated tool exists only behind an env switch. The bare
 method stays reachable through frappe_run_method with confirm.
+METHOD_READS: reads frappe_run_method cannot tell from their name (generic._READ_NAME).
 """
 from __future__ import annotations
 
@@ -238,3 +239,76 @@ METHOD_SWITCH: dict[str, str] = {
     "osa_dropship.web_router.reroute": _DIST_SWITCH,
     "ffl_integrations.distributor.router.update_order_ffl": _DIST_SWITCH,
 }
+
+# module -> its reads, each checked in the POS source to save nothing. A read missing here
+# costs the user one question; a write listed here would run without one.
+METHOD_READS: frozenset[str] = frozenset(f"{module}.{name}" for module, names in {
+    "ffl_core.agreements": "agreements_for_sale skip_approvers",
+    "ffl_core.api.agent": "firearm_stock_summary item_stock serials_for_sale",
+    "ffl_core.api.crm": "check_sale crm_filterable_fields crm_list_data deal_customer_summary deal_holds "
+                        "my_note my_note_card notes_card price_options price_text reply_queue "
+                        "sell_gun_intake sell_request_card serial_hold try_mail_route",
+    "ffl_core.api.crm_app": "conversation conversation_list counts other_mail people person settings",
+    "ffl_core.api.firearm_intake": "lookup_serial",
+    "ffl_core.api.inventory_count": "variance",
+    "ffl_core.api.manual_order": "available_serials check_serials_available item_tax_rates "
+                                 "order_agreements order_line_costs quote_config",
+    "ffl_core.api.marketing": "customer_card",
+    "ffl_core.api.marketing_campaigns": "template_preview",
+    "ffl_core.api.photos": "serials_for_item",
+    "ffl_core.api.pos_session": "check_opening_entry",
+    "ffl_core.api.quick_access": "top_sellers",
+    "ffl_core.api.receive_goods": "lookup_item seller_payment_preview",
+    "ffl_core.api.storage": "location_query plan_slots stock_locations",
+    "ffl_core.api.trade_in": "seller_defaults",
+    "ffl_core.assignment_notice": "crm_url my_tasks pending task_count",
+    "ffl_core.customer_flags": "banned_order_rows",
+    "ffl_core.firearm": "available_serials_for_items available_serials_with_prices firearm_items_in "
+                        "in_stock_firearm_serials pos_pricing_summary",
+    "ffl_core.gunsmith": "labor_item register_work_orders",
+    "ffl_core.item_options": "item_options_state option_codes option_suggestions taken_item_codes",
+    "ffl_core.membership": "needs_attention page_members page_overview",
+    "ffl_core.preorder": "preorder_options serial_choices",
+    "ffl_core.price_approval": "check",
+    "ffl_core.reservations": "reserved_counter_serials",
+    "ffl_core.staff_switch": "counter_users",
+    "ffl_integrations.distributor.api": "catalog_by_upc check_availability fulfillment_freight "
+                                        "fulfillment_matrix quote",
+    "ffl_integrations.distributor.hub": "overview test_connection",
+    "ffl_integrations.distributor.invoices": "outside_open_orders",
+    "ffl_integrations.distributor.price_hub": "detail signals",
+    "ffl_integrations.distributor.receive_bridge": "match_incoming",
+    "ffl_integrations.distributor.router": "precheck_fds",
+    "ffl_integrations.fastbound.client_api": "test_connection",
+    "ffl_integrations.fastbound.inventory_sync": "boundbook_mismatches",
+    "ffl_integrations.fastbound.reconcile": "compute_serial_fb_diff",
+    "ffl_integrations.gunbroker.client_api": "fetch_listing_defaults item_listing_offer item_listing_status "
+                                             "listing_offer listing_status test_connection",
+    "ffl_integrations.gunbroker.fulfillment": "reserved_gb_serials",
+    "ffl_integrations.payments.api": "card_tender_mode",
+    "ffl_integrations.payments.hub": "overview test_connection",
+    "ffl_integrations.payments.pay_link": "recipient",
+    "ffl_integrations.payments.saved_cards": "card_on_file_offer",
+    "ffl_integrations.payroc.ledger": "payroc_transactions",
+    "ffl_integrations.shipstation.api": "test_connection",
+    "ffl_woo_sync.woocommerce.client_api": "test_connection",
+    "ffl_woo_sync.woocommerce.fulfillment": "reserved_web_serials",
+    "ffl_woo_sync.woocommerce.order_audit": "web_stock_legs_outstanding",
+    "osa_consignment.api.consignment_in": "test_consignor_pos",
+    "osa_consignment.api.consignment_out": "available_serials_for_consignment",
+    "osa_consignment.api.dealer_onboarding": "test_partner_pos",
+    "osa_dropship.catalog_service": "overview",
+    "osa_dropship.center": "log overview product_detail products_catalog products_listed rules_count "
+                           "rules_get rules_preview sources_status",
+    "osa_dropship.console": "catalog_vocab pricing_settings_get pricing_simulate rules_apply_status",
+    "osa_dropship.web_router": "route_queue",
+    "osa_range.api.board": "checkout_preview",
+    # Not a read: the scheduler's own scan. It is not whitelisted, so the POS refuses it here.
+    "osa_dropship.listing_sync": "sync_listings",
+    # Mappers return an unsaved document. The method they are given is judged by itself.
+    "frappe.model.mapper": "make_mapped_doc map_docs",
+    "erpnext.selling.doctype.quotation.quotation": "make_sales_order",
+    "erpnext.selling.doctype.sales_order.sales_order": "make_delivery_note make_sales_invoice",
+    "erpnext.buying.doctype.purchase_order.purchase_order": "make_purchase_invoice make_purchase_receipt",
+    "erpnext.stock.doctype.purchase_receipt.purchase_receipt": "make_purchase_invoice",
+}.items() for name in names.split())

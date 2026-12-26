@@ -2,7 +2,8 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
-from gunstore_mcp import frappe_client
+from gunstore_mcp import frappe_client, safety
+from gunstore_mcp.modes import listing
 from gunstore_mcp.safety import WriteRefused
 from gunstore_mcp.tools import generic
 
@@ -101,6 +102,109 @@ class Bypass(unittest.TestCase):
             with self.assertRaises(ValueError):
                 call()
         client.session.request.assert_not_called()
+
+
+class AsksUnlessProvenReadOnly(unittest.TestCase):
+    """frappe_run_method asks for every method it cannot tell is a read."""
+
+    WRITES = (
+        "erpnext.setup.doctype.company.company.create_transaction_deletion_request",
+        "ffl_core.api.marketing_campaigns.campaign_send",
+        "ffl_core.api.marketing_campaigns.campaign_resume",
+        "ffl_core.api.marketing_automations.set_mode",
+        "osa_dropship.pending_order.place_order",
+        "ffl_core.api.crm.override_hold",
+        "osa_ai.api.form_check.override",
+        "ffl_core.api.merge_tickets.merge_tickets",
+        "ffl_core.preorder.open_payment",
+        "osa_consignment.api.consignment_in.connect_consignor",
+        "some_new_extension.api.do_something",
+        # Named like a read, but they save.
+        "osa_range.api.board.check_in",
+        "ffl_integrations.atf.ez_check.lookup_and_create",
+        "ffl_core.membership.get_memberships",
+        "erpnext.controllers.item_variant.get_variant",
+        "crm.fcrm.doctype.erpnext_crm_settings.erpnext_crm_settings.get_quotation_url",
+        "some_app.api.get_or_create_customer",
+    )
+    READS = (
+        "ffl_core.api.manual_order.get_customer_tax_status",
+        "ffl_core.api.manual_order.list_pending_dispositions",
+        "ffl_core.customer_flags.find_possible_duplicates",
+        "frappe.client.get",
+        "ffl_integrations.atf.search.search",
+        "ffl_core.agreements.agreements_for_sale",
+        "ffl_core.api.crm.deal_customer_summary",
+        "ffl_core.api.trade_in.seller_defaults",
+        "ffl_integrations.payments.api.card_tender_mode",
+    )
+
+    def setUp(self):
+        mcp = FakeMCP()
+        generic.register(mcp)
+        self.tools = mcp.tools
+        self.client = MagicMock()
+        self.http = {}  # what the action catalog says of a method
+        self.client.call_method.side_effect = self.call
+        self.ran = []
+        self.client.get_method.side_effect = lambda method, params: self.ran.append(method)
+        generic._VERB_CACHE.clear()
+        self.addCleanup(generic._VERB_CACHE.clear)
+        p = patch.object(generic, "get_client", return_value=self.client)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def call(self, method, kwargs=None):
+        if method == generic._ACTION_CATALOG:
+            wanted = [kwargs["method"]] if kwargs.get("method") else list(self.http)
+            return [{"method": m, "http": self.http[m]} for m in wanted if m in self.http]
+        self.ran.append(method)
+
+    def asks(self, method, kwargs=None):
+        """Did the call stop at the user's yes, with nothing run?"""
+        self.ran.clear()
+        try:
+            self.tools["frappe_run_method"](method, kwargs)
+        except WriteRefused as e:
+            self.assertIn("confirm=true", str(e))
+            self.assertEqual(self.ran, [])
+            return True
+        self.assertEqual(self.ran, [method])
+        return False
+
+    def test_a_write_under_any_name_asks(self):
+        for method in self.WRITES:
+            with self.subTest(method=method):
+                self.assertTrue(self.asks(method))
+
+    def test_a_read_stays_silent(self):
+        for method in self.READS:
+            with self.subTest(method=method):
+                self.assertFalse(self.asks(method))
+
+    def test_the_catalog_proves_a_get_only_method_a_read(self):
+        self.http = {"app.mod.board_state": ["GET"], "app.mod.board_move": ["GET", "POST"],
+                     "app.mod.cancel_list": ["GET"]}
+        self.assertFalse(self.asks("app.mod.board_state"))
+        self.assertTrue(self.asks("app.mod.board_move"))
+        self.assertTrue(self.asks("app.mod.cancel_list"))  # a consequential verb always asks
+
+    def test_a_write_run_through_a_mapper_asks(self):
+        for method in self.WRITES:
+            with self.subTest(method=method):
+                self.assertTrue(self.asks(MAPPER, {"method": method, "source_name": "X"}))
+
+    def test_the_listing_says_the_same(self):
+        self.http = {m: ["POST"] for m in (*self.WRITES, *self.READS)} | {"app.mod.board_state": ["GET"]}
+        rows = {r["method"]: r["confirm"] for r in self.tools["list_pos_actions"](limit=100)["actions"]}
+        self.assertEqual(rows, {m: self.asks(m) for m in self.http})
+
+    def test_building_a_list_asks_without_a_call_to_the_pos(self):
+        token = listing.set(True)
+        self.addCleanup(listing.reset, token)
+        with self.assertRaises(safety.ConfirmationNeeded):
+            self.tools["frappe_run_method"]("ffl_core.api.receive_goods.create_item", {"item_code": "X"})
+        self.assertEqual(self.client.mock_calls, [])
 
 
 if __name__ == "__main__":

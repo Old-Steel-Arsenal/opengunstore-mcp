@@ -553,7 +553,8 @@ an OAuth resource server for the POS. A user enters the URL in claude.ai or Clau
 signs in to the POS in the browser and approves. **Each call runs with the signed-in user's
 own POS roles.** Only tokens issued to Claude connectors (dynamically registered clients)
 are accepted, and every call is written to the POS Connector Audit Log permanently (who,
-which connector, which tool, which arguments with secrets masked, success or failure; if the row
+which connector, which tool, which arguments with secrets, ID numbers and birth dates masked,
+success or failure; if the row
 cannot be written the tool does not run). The three cpa layers apply unchanged. The full
 surface is 193 tools remotely (`upload_attachment` reads a path on the server and is never
 registered remotely). The distributor queue actions never open remotely; `distributor_create_draft_order` does. The four GunBroker

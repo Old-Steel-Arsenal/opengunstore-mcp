@@ -313,7 +313,8 @@ so an assistant with two stores connected can check before it writes.
   by dynamic registration. Tokens of OAuth apps made in Desk are refused.
 - **Every call is audited in the POS** (Desk → Connector Audit Log, permanent, rows
   cannot be deleted; reads included): who, through which connector, which tool,
-  which arguments (secrets masked by key, in filters and inside JSON strings),
+  which arguments (secrets, ID numbers and birth dates masked by key, in filters
+  and inside JSON strings),
   Started → Success / Failed. The row is written before the tool runs — if it
   cannot be, the tool does not run. Needs an OpenGunstore release carrying
   `ffl_core/api/connector.py` and the Connector Audit Log doctype.

@@ -324,5 +324,69 @@ class LoginSecrets(unittest.TestCase):
                 self.assertEqual(self.run_method("frappe.client.get", {}), answer)
 
 
+class SignInRecords(unittest.TestCase):
+    """The tokens and secrets of connector logins sit in plain fields, or are the record's name: no
+    read returns one, in either mode."""
+
+    RECORDS = ("OAuth Bearer Token", "OAuth Authorization Code", "OAuth Client")
+
+    def client(self, mode="full"):
+        client = frappe_client.FrappeClient.__new__(frappe_client.FrappeClient)
+        client.mode, client.session = mode, MagicMock()
+        client.base_url, client.timeout, client._headers = "http://pos.invalid", 30, {}
+        client.session.request.return_value = MagicMock(status_code=200, json=lambda: {"message": []})
+        return client
+
+    def test_no_read_reaches_one(self):
+        for mode in ("full", "cpa"):
+            client = self.client(mode)
+            for doctype in self.RECORDS:
+                for call in (
+                    lambda: client.list_documents(doctype, fields=["user", "refresh_token"]),
+                    lambda: client.get_document(doctype, "X"),
+                    lambda: client.run_report("Permitted Documents For User", {"doctype": doctype}),
+                    lambda: client.call_method("frappe.desk.query_report.run", {
+                        "report_name": "Permitted Documents For User",
+                        "filters": '{"doctype": "%s"}' % doctype}),
+                ):
+                    with self.subTest(mode=mode, doctype=doctype):
+                        with self.assertRaisesRegex(ValueError, "Desk"):
+                            call()
+            client.session.request.assert_not_called()
+
+    def test_no_method_reaches_one(self):
+        client = self.client()
+        for doctype in (*self.RECORDS, "oauth client"):
+            for kwargs in ({"doctype": doctype}, {"dt": doctype, "dn": "X", "method": "fetch"},
+                           {"docs": '{"doctype": "%s", "name": "X"}' % doctype},
+                           {"args": [{"filters": {"doctype": doctype}}]}):
+                for call in (client.call_method, client.get_method):
+                    with self.subTest(kwargs=kwargs), self.assertRaisesRegex(ValueError, "Desk"):
+                        call("frappe.client.get_list", kwargs)
+        client.session.request.assert_not_called()
+
+    def test_their_fields_and_a_mention_of_them_stay_open(self):
+        client = self.client()
+        client.describe_doctype("OAuth Client")
+        client.create_document("ToDo", {"description": "Revoke the OAuth Bearer Token in Desk"})
+        client.list_documents("User", fields=["name"], filters=[["enabled", "=", 1]])
+        self.assertTrue(client.session.request.called)
+
+    def test_a_token_among_linked_records_is_withheld(self):
+        use_default_config(self)
+        mcp = FakeMCP()
+        generic.register(mcp)
+        client = MagicMock()
+        client.call_method.return_value = {"count": 2, "docs": [
+            {"doctype": "OAuth Bearer Token", "name": "live-token"}, {"doctype": "Note", "name": "N-1"}]}
+        with patch.object(generic, "get_client", return_value=client), \
+                patch.object(generic, "_method_verb", lambda client, method: "POST"):
+            out = mcp.tools["frappe_run_method"](
+                "frappe.desk.form.linked_with.get_linked_docs_to_delete",
+                {"doctype": "User", "name": "sam@example.com"}, confirm=True)
+        self.assertNotIn("live-token", str(out))
+        self.assertIn({"doctype": "Note", "name": "N-1"}, out["docs"])
+
+
 if __name__ == "__main__":
     unittest.main()

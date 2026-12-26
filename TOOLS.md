@@ -27,7 +27,9 @@ the authority on exact signatures.
    other tool are confirmed on their own.
 3. **Credentials never travel through this MCP.** Password and API-key fields are stripped
    on write and are never returned on read. Change secrets in the POS Desk (My Settings,
-   or the relevant Settings page).
+   or the relevant Settings page). The sign-in records of connectors (OAuth Bearer Token,
+   OAuth Authorization Code, OAuth Client) hold live tokens in plain fields, so every tool
+   refuses to read them; see or revoke them in the Desk.
 4. **One server is one store.** Each store's POS runs its own server, and they all carry
    the same tool names. The server's instructions name its POS host, and so does every
    `confirm` refusal (`'ship_order' on pos.example.com is destructive…`). With more than

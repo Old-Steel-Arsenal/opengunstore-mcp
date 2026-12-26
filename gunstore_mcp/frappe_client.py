@@ -81,6 +81,31 @@ def _doctype(doctype: str) -> str:
     return quote(doctype, safe="")
 
 
+# Live tokens and client secrets in plain fields, a token's being also its name: Frappe masks
+# only Password fields.
+SIGN_IN_RECORDS = ("OAuth Bearer Token", "OAuth Authorization Code", "OAuth Client")
+
+
+def _refuse_sign_in_records(sent: Any) -> None:
+    """Refuse a call that names one of them, as an argument or inside a JSON argument."""
+    if isinstance(sent, str):
+        for doctype in SIGN_IN_RECORDS:
+            if sent.strip().casefold() == doctype.casefold():
+                raise ValueError(f"Refused: {doctype} records hold live sign-in secrets, which never "
+                                 f"pass through the MCP. See or revoke them in Desk > {doctype}.")
+        if sent.lstrip()[:1] not in ("{", "["):
+            return
+        try:
+            sent = json.loads(sent)
+        except ValueError:
+            return
+    if isinstance(sent, dict):
+        sent = [*sent, *sent.values()]
+    if isinstance(sent, (list, tuple)):
+        for value in sent:
+            _refuse_sign_in_records(value)
+
+
 class FrappeAPIError(RuntimeError):
     def __init__(self, status: int, exc_type: str | None, messages: list[str], raw: str = "") -> None:
         self.status = status
@@ -218,6 +243,7 @@ class FrappeClient:
 
     @staticmethod
     def _res(doctype: str, name: str | None = None) -> str:
+        _refuse_sign_in_records(doctype)
         base = f"/api/resource/{_doctype(doctype)}"
         return f"{base}/{quote(str(name), safe='')}" if name is not None else base
 
@@ -255,6 +281,7 @@ class FrappeClient:
     def call_method(self, method: str, kwargs: dict | None = None, *,
                     timeout: int | None = None) -> Any:
         self._cpa_check_method(method)
+        _refuse_sign_in_records(kwargs)
         return self._request("POST", _method_path(method), json_body=kwargs or {},
                              timeout=timeout)
 
@@ -265,6 +292,7 @@ class FrappeClient:
         A list or dict goes as its JSON: Frappe keeps one value per query name, so a list sent as repeated
         names would arrive as its first item alone."""
         self._cpa_check_method(method)
+        _refuse_sign_in_records(params)
         return self._request("GET", _method_path(method),
                              params={k: json.dumps(v) if isinstance(v, (list, dict)) else v
                                      for k, v in (params or {}).items() if v is not None},
@@ -326,6 +354,7 @@ class FrappeClient:
         # Same chokepoint semantics as call_method — query_report.run is ON the
         # cpa allowlist, so this passes in both modes; listed for structure.
         self._cpa_check_method("frappe.desk.query_report.run")
+        _refuse_sign_in_records(filters)
         params: dict[str, Any] = {"report_name": report_name}
         if filters:
             params["filters"] = json.dumps(filters)

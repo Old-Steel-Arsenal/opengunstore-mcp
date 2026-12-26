@@ -7,7 +7,7 @@ import re
 import time
 from typing import Any
 
-from ..frappe_client import METHOD_NAME, FrappeAPIError, get_client
+from ..frappe_client import METHOD_NAME, SIGN_IN_RECORDS, FrappeAPIError, get_client
 from ..modes import listing
 from ..steps import Plan
 from ..summaries import FULL_DOCS
@@ -473,8 +473,11 @@ def _query_params(kwargs: dict) -> dict:
 
 def _without_secrets(value: Any) -> Any:
     """A method's answer without the API secret some hand out (onboard_dealer,
-    connect_consignor). One Frappe already masked stays as it is."""
+    connect_consignor). One Frappe already masked stays as it is. A sign-in record's
+    name, which can be its token, goes too (get_linked_docs_to_delete lists them)."""
     if isinstance(value, dict):
+        if value.get("doctype") in SIGN_IN_RECORDS and "name" in value:
+            return {"doctype": value["doctype"], "name": f"(withheld: in Desk > {value['doctype']})"}
         return {k: _WITHHELD if k == "api_secret" and str(v or "").strip("*") else _without_secrets(v)
                 for k, v in value.items()}
     return [_without_secrets(v) for v in value] if isinstance(value, list) else value

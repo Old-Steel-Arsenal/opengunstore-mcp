@@ -483,6 +483,8 @@ def register(mcp: Any) -> None:
         items:[{item_code, qty, rate, serials:[...], manufacturer, model_name,
         caliber, firearm_type, importer, sell_price, service_need,
         no_serial_qty, no_serial_confirmed, confirmed_serials}], ...}.
+        posting_date (YYYY-MM-DD) when the goods came in before today: it dates the
+        receipt, the stock and the A&D book entry.
         A purchase PAID to a private seller (acquisition_source "Individual",
         acquisition_type blank / "Purchase" / "Individual", lines costing
         anything; gunstore-pos #705 on) must also say how the seller was paid:
@@ -653,15 +655,22 @@ def register(mcp: Any) -> None:
         )
 
     @mcp.tool()
-    def dispose_web_order(woo_online_order: str, confirm: bool = False) -> Any:
+    def dispose_web_order(woo_online_order: str, refund_checked: bool = False,
+                          confirm: bool = False) -> Any:
         """Dispose the firearms on a paid Woo Online Order (web row). No ShipStation
         push here — the store's own WooCommerce plugin ships web orders. Idempotent
-        per {serial, order}. confirm=true."""
-        require_confirm(f"dispose_web_order {woo_online_order}", confirm)
+        per {serial, order}. confirm=true.
+
+        refund_checked: the POS refuses an order with a refund that names no item
+        (refund_unmatched in pending_web_orders). Pass true only when the user says they
+        looked at that refund on WooCommerce and every gun on the order still ships."""
+        action, args = f"dispose_web_order {woo_online_order}", {"woo_online_order": woo_online_order}
+        if refund_checked:
+            action += " (a person checked its refund: every gun on it still ships)"
+            args["refund_checked"] = 1
+        require_confirm(action, confirm)
         return get_client().call_method(
-            "ffl_woo_sync.woocommerce.fulfillment.dispose_web_order",
-            {"woo_online_order": woo_online_order},
-        )
+            "ffl_woo_sync.woocommerce.fulfillment.dispose_web_order", args)
 
     @mcp.tool()
     def record_payment(
@@ -1018,7 +1027,8 @@ def register(mcp: Any) -> None:
     @mcp.tool()
     def cancel_order(
         sales_invoice: str, reason: str, refund_mode: str | None = None,
-        refund_reference: str | None = None, confirm: bool = False,
+        refund_reference: str | None = None, refunded_on: str | None = None,
+        confirm: bool = False,
     ) -> Any:
         """Cancel a submitted counter/dealer transfer order — the Pending Order
         page's Cancel Order action. Cascades safely: cancels the invoice (its
@@ -1028,14 +1038,17 @@ def register(mcp: Any) -> None:
         (refund_mode/refund_reference when a refund is due: refund_mode is one of
         record_payment's modes; Zelle, ACH and Check/Money Order need
         refund_reference). reason is required
-        and recorded. confirm=true."""
+        and recorded. confirm=true.
+
+        refunded_on: the day the money went back (YYYY-MM-DD, from the sale to today)
+        when that was not today; it dates the refund entry."""
         require_confirm(f"cancel_order {sales_invoice}", confirm)
         reason = require_reason(f"cancel_order {sales_invoice}", reason)
-        return get_client().call_method(
-            "ffl_core.api.manual_order.cancel_order",
-            {"sales_invoice": sales_invoice, "reason": reason,
-             "refund_mode": refund_mode, "refund_reference": refund_reference},
-        )
+        args = {"sales_invoice": sales_invoice, "reason": reason,
+                "refund_mode": refund_mode, "refund_reference": refund_reference}
+        if refunded_on:
+            args["refunded_on"] = refunded_on
+        return get_client().call_method("ffl_core.api.manual_order.cancel_order", args)
 
     # ---- I. file upload ----------------------------------------------------------
 

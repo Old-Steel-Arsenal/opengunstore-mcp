@@ -17,7 +17,7 @@ import unittest
 from unittest.mock import patch
 
 from gunstore_mcp.safety import WriteRefused
-from gunstore_mcp.tools import distributor
+from gunstore_mcp.tools import distributor, generic
 
 _ACTION_TOOLS = (
     "distributor_confirm_order",
@@ -204,6 +204,23 @@ class DistributorTools(unittest.TestCase):
         self.assertEqual(self.client.calls[0],
                          ("ffl_integrations.distributor.api.confirm_order",
                           {"do_name": "DO-1"}))
+
+    def test_confirm_order_places_an_order_in_error_again_once_a_person_checked(self):
+        with self.assertRaises(WriteRefused) as refused:
+            self.tools["distributor_confirm_order"](do_name="DO-1", not_at_house=True)
+        self.assertIn("does not have it", str(refused.exception))
+        self.tools["distributor_confirm_order"](do_name="DO-1", not_at_house=True, confirm=True)
+        self.assertEqual(self.client.calls, [("ffl_integrations.distributor.api.confirm_order",
+                                              {"do_name": "DO-1", "not_at_house": 1})])
+
+    def test_the_order_list_names_the_ways_out_of_error_and_short_shipment(self):
+        """They have no tool of their own; frappe_run_method asks before each."""
+        doc = self.tools["distributor_orders"].__doc__
+        for method in ("record_placed_order", "close_short_order", "confirm_order"):
+            path = "ffl_integrations.distributor.api." + method
+            self.assertIn(path, doc)
+            self.assertTrue(generic._needs_confirm(path), path)
+            self.assertIsNone(generic._blocked_reason(path), path)
 
     def test_cancel_requires_a_reason_and_confirm(self):
         with self.assertRaises(Exception):

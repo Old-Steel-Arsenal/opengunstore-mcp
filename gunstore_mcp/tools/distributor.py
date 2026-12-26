@@ -114,7 +114,17 @@ def register(mcp: Any) -> None:
         """List Distributor Orders (drop-ship / ship-to-store / restock purchase
         orders to a distributor).
         status: Draft | Queued | Placed | Acknowledged | Hold | Partially Shipped |
-        Complete | Cancelled | Error (empty = all). Read-only."""
+        Complete | Cancelled | Error (empty = all). Read-only.
+
+        Error: the order may or may not have reached the distributor, so a person asks them
+        first. If they have it, frappe_run_method
+        ffl_integrations.distributor.api.record_placed_order {do_name, order_number: theirs}.
+        If they do not, place it again (a real purchase):
+        ffl_integrations.distributor.api.confirm_order {do_name, not_at_house: 1}.
+
+        Partially Shipped, and the distributor will send no more:
+        ffl_integrations.distributor.api.close_short_order {do_name}. The lines settle at
+        what shipped and the order is Complete."""
         return get_client().call_method(
             _API + "list_orders",
             {"status": status, "distributor": distributor, "limit": limit},
@@ -297,7 +307,7 @@ def register(mcp: Any) -> None:
     def distributor_receive(
         do_name: str | None = None, invoice_name: str | None = None,
         items: list[dict] | None = None, warehouse: str | None = None,
-        confirm: bool = False,
+        posting_date: str | None = None, confirm: bool = False,
     ) -> Any:
         """Receive a distributor parcel against its Distributor Order (do_name) or,
         for a parcel ordered outside the POS, against its store invoice
@@ -323,7 +333,8 @@ def register(mcp: Any) -> None:
            * rate defaults to the invoiced cost; a $0 line must carry
              zero_cost_confirmed=1 and a zero_cost_reason.
            * qty above what is outstanding on the line is refused.
-           warehouse: optional target warehouse.
+           warehouse: optional target warehouse. posting_date (YYYY-MM-DD): when the
+           goods came in before today.
 
         Returns the receipt ({ok, name, total}) plus do_name, or invoice_name and
         received (true once every invoice line is in).
@@ -353,6 +364,8 @@ def register(mcp: Any) -> None:
                             {"invoice_name": invoice_name, "items": items})
         if warehouse:
             args["warehouse"] = warehouse
+        if posting_date:
+            args["posting_date"] = posting_date
         return client.call_method(method, args, timeout=_RECEIVE_TIMEOUT)
 
     @mcp.tool()
@@ -395,7 +408,8 @@ def register(mcp: Any) -> None:
 
 
     @mcp.tool()
-    def distributor_confirm_order(do_name: str, confirm: bool = False) -> Any:
+    def distributor_confirm_order(do_name: str, not_at_house: bool = False,
+                                  confirm: bool = False) -> Any:
         """Confirm a DRAFT Distributor Order: Draft → Queued, then the placement
         worker runs.
 
@@ -404,10 +418,17 @@ def register(mcp: Any) -> None:
         undoing it is a phone call and a return, not a status change. A
         counter-sourced DROP-SHIP order is also gated on its invoice being paid in
         full and will refuse otherwise; a ship-to-store order may be placed on a
-        deposit. Read distributor_route_queue first. Requires confirm=true."""
-        require_confirm(f"confirm distributor order {do_name} (places a real order)",
-                        confirm)
-        return get_client().call_method(_API + "confirm_order", {"do_name": do_name})
+        deposit. Read distributor_route_queue first. Requires confirm=true.
+
+        An order in Error is placed again the same way. Pass not_at_house=true only when
+        the user says the distributor told them they do not have it: the POS cannot look
+        an order up at every house, and placing it twice buys it twice."""
+        action, args = f"confirm distributor order {do_name} (places a real order", {"do_name": do_name}
+        if not_at_house:
+            action += "; a person checked that the distributor does not have it"
+            args["not_at_house"] = 1
+        require_confirm(action + ")", confirm)
+        return get_client().call_method(_API + "confirm_order", args)
 
     @mcp.tool()
     def distributor_cancel_order(

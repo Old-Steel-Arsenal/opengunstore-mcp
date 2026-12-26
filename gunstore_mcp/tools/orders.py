@@ -477,7 +477,8 @@ def register(mcp: Any) -> None:
     @mcp.tool()
     def update_order(
         sales_invoice: str, changes: dict, refund_mode: str | None = None,
-        refund_reference: str | None = None, confirm: bool = False,
+        refund_reference: str | None = None, refunded_on: str | None = None,
+        confirm: bool = False,
     ) -> Any:
         """Edit a pending counter order (price, swap a gun, ship-to, add or drop a line, buyer).
         The tool reads the order's current form from the POS (preview_order(sales_invoice=...)
@@ -495,7 +496,8 @@ def register(mcp: Any) -> None:
 
         The POS cancels the invoice and rebuilds it in one transaction (all or nothing).
         Money follows the order; when the total drops below what was paid it refunds the
-        difference by refund_mode (refund_reference needed for Zelle, ACH or Check/Money Order),
+        difference by refund_mode (refund_reference needed for Zelle, ACH or Check/Money Order;
+        refunded_on, YYYY-MM-DD, when the money went back before today),
         and a changed customer is refunded in full. Returns the POS result {sales_invoice (the
         NEW invoice), replaced, grand_total, refunded_amount, outstanding, ...} plus
         changed_keys. confirm=true."""
@@ -521,9 +523,11 @@ def register(mcp: Any) -> None:
         if "items" in overlay:
             _ensure_items(client, overlay["items"])
         payload.update(overlay)
-        res = client.call_method(_MO + "update_order", {
-            "sales_invoice": sales_invoice, "payload": payload,
-            "refund_mode": refund_mode, "refund_reference": refund_reference})
+        args = {"sales_invoice": sales_invoice, "payload": payload,
+                "refund_mode": refund_mode, "refund_reference": refund_reference}
+        if refunded_on:
+            args["refunded_on"] = refunded_on
+        res = client.call_method(_MO + "update_order", args)
         keys = sorted(changes)
         return {**res, "changed_keys": keys} if isinstance(res, dict) \
             else {"result": res, "changed_keys": keys}

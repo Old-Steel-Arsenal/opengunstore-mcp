@@ -169,6 +169,12 @@ class Receive(_Base):
             {"invoice_name": "INV-9", "items": items, "warehouse": "Back Room - S"},
             130)])
 
+    def test_goods_that_came_in_earlier_carry_their_day(self):
+        items = [{"line_name": "L1", "qty": 1}]
+        for target in ({"do_name": "DO-1"}, {"invoice_name": "INV-9"}):
+            self.tools["distributor_receive"](**target, items=items, posting_date="2026-12-20", confirm=True)
+            self.assertEqual(self.client.calls[-1][1], {**target, "items": items, "posting_date": "2026-12-20"})
+
 
 class EnsureItem(_Base):
     def test_requires_a_sku(self):

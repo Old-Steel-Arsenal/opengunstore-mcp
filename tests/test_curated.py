@@ -222,6 +222,12 @@ class CuratedTools(unittest.TestCase):
 					{"payload": payload}, 130,
 				))
 
+	def test_receive_goods_names_the_day_the_goods_came_in(self):
+		payload = {"posting_date": "2026-12-20", "items": [{"item_code": "AMMO", "qty": 2, "rate": 10}]}
+		self.tools["receive_goods"](dict(payload), confirm=True)
+		self.assertEqual(self._last()[2], {"payload": payload})
+		self.assertIn("posting_date", self.tools["receive_goods"].__doc__)
+
 	def test_receive_goods_passes_the_seller_payment_through(self):
 		"""A paid purchase from a private seller says how the seller was paid; the POS books it from these two keys,
 		so the tool must hand them over untouched (it never builds or filters the payload)."""
@@ -576,6 +582,14 @@ class CuratedTools(unittest.TestCase):
 			{"woo_online_order": "WOO-1"},
 		))
 
+	def test_dispose_web_order_says_a_person_checked_the_refund(self):
+		"""Sent only when given: a POS without it, or an order without such a refund, gets the call as before."""
+		with self.assertRaises(WriteRefused) as refused:
+			self.tools["dispose_web_order"]("WOO-1", refund_checked=True)
+		self.assertIn("refund", str(refused.exception))
+		self.tools["dispose_web_order"]("WOO-1", refund_checked=True, confirm=True)
+		self.assertEqual(self._last()[2], {"woo_online_order": "WOO-1", "refund_checked": 1})
+
 	def test_record_payment(self):
 		with self.assertRaises(WriteRefused):
 			self.tools["record_payment"]("SI-1", "Zelle")
@@ -826,6 +840,11 @@ class CuratedTools(unittest.TestCase):
 			{"sales_invoice": "SI-1", "reason": "customer backed out",
 			 "refund_mode": "Cash", "refund_reference": "R1"},
 		))
+
+	def test_cancel_order_dates_the_refund_when_told_its_day(self):
+		self.tools["cancel_order"]("SI-1", "customer backed out", refund_mode="Zelle",
+			refund_reference="R1", refunded_on="2026-12-20", confirm=True)
+		self.assertEqual(self._last()[2]["refunded_on"], "2026-12-20")
 
 	def test_update_consignment_prices_requires_confirm(self):
 		with self.assertRaises(WriteRefused):

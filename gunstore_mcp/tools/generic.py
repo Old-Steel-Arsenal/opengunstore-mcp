@@ -242,12 +242,18 @@ _SECRET_FUNCTIONS = {"get_password", "generate_keys", "get_backup_encryption_key
 _WITHHELD = ("(withheld: a secret never passes through the MCP. In Desk, Generate Keys on this "
              "login's User page makes a new one)")
 
-# Methods that change who may do what, under any module; and Desk's permission pages, whose
-# reads stay open.
-_ACCESS_FUNCTIONS = {"update_user_role", "add_existing_users", "remove_crm_roles_from_user",
-                     "invite_by_email", "replicate_role", "bulk_add_roles", "bulk_remove_roles",
-                     "add_user_permissions", "clear_user_permissions"}
+# Users, roles, permissions, passwords and sign-in stay in Desk, as the write denylist keeps
+# User, Role and DocPerm out of the document tools. By function name, for the same reason.
+_ACCESS_FUNCTIONS = {
+    "impersonate", "change_password", "set_first_password", "update_password", "reset_password",
+    "reset_otp_secret", "set_email_password", "sign_up", "create_user", "invite_user",
+    "invite_by_email", "resend_invitation", "accept_invitation", "cancel_invitation",
+    "bulk_add_roles", "bulk_remove_roles", "add_existing_users", "update_user_role", "replicate_role",
+    "remove_crm_roles_from_user", "add_user_permissions", "clear_user_permissions"}
+# The permission pages' writes have everyday names, so by module; their reads stay callable.
 _ACCESS_MODULES = ("frappe.core.page.permission_manager.", "frappe.core.api.user_invitation.")
+_ACCESS_PATHS = re.compile(
+    r"(?:.*\.permission_manager\.(?:add|update|remove|reset)|frappe\.integrations\.oauth2\..*)")
 
 # Whitelisted controller methods of every document (frappe/model/document.py), as
 # run_doc_method would call them.
@@ -336,9 +342,9 @@ def _blocked_reason(method: str, row: dict | None = None) -> str | None:
         return ("it answers with a password or key, which never passes through the MCP. A person "
                 "does it in Desk: Generate Keys on the login's User page, or Dealer Onboarding "
                 "for a consignment dealer")
-    if method.rsplit(".", 1)[-1] in _ACCESS_FUNCTIONS \
+    if method.rsplit(".", 1)[-1] in _ACCESS_FUNCTIONS or _ACCESS_PATHS.fullmatch(method) \
             or (method.startswith(_ACCESS_MODULES) and _needs_confirm(method)):
-        return "roles and permissions are changed in Desk, by a person"
+        return "users, roles, permissions and sign-in are changed by a person in Desk"
     if method in _NEVER_VIA_MCP or method.startswith(_NEVER_VIA_MCP_PREFIXES):
         return "never callable through the MCP (credential, signing, webhook or audit endpoint)"
     if row and row.get("guest"):
@@ -624,8 +630,8 @@ def register(mcp: Any) -> None:
         Generic Frappe mutators
         (frappe.client.set_value/insert/save/delete/bulk_update/...) are refused —
         use the structured frappe_*_document tools, which enforce the guards.
-        Also refused: credential, signing-chain, webhook and audit endpoints, anything
-        that changes roles or permissions, the
+        Also refused: user, role, permission and sign-in changes (a person makes them
+        in Desk), credential, signing-chain, webhook and audit endpoints, the
         legacy ffl_integrations.payroc.api aliases (call payments.api), and calls a
         dedicated tool does safely (receive_from_do -> distributor_receive,
         backfill_condition_attributes -> woo_store_maintenance, request_agreement

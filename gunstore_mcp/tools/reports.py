@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..frappe_client import get_client
+from ..frappe_client import FrappeAPIError, get_client
 
 _STATEMENTS = {
     "pnl": "Profit and Loss Statement",
@@ -29,7 +29,17 @@ _GL_FIELDS = [
 
 
 def _default_company(client) -> str:
-    doc = client.get_document("Global Defaults", "Global Defaults") or {}
+    try:
+        doc = client.get_document("Global Defaults", "Global Defaults") or {}
+    except FrappeAPIError as exc:
+        if exc.status != 403:
+            raise
+        # Only a System Manager may read it. Anyone else may list the companies.
+        names = [c["name"] for c in client.list_documents("Company", fields=["name"], limit=20) or []]
+        if len(names) != 1:
+            raise ValueError(f"Pass company: one of {', '.join(names)}." if names
+                             else "Pass company: this login cannot list the companies.") from exc
+        return names[0]
     company = doc.get("default_company")
     if not company:
         raise ValueError(

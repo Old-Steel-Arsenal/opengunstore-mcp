@@ -11,11 +11,10 @@ records, trigger RSR/FastBound/ATF operations, run the Firearms-In-Stock report.
   whitelisted method — present and future. A **curated layer** makes the frequent
   settings/sync/report ops one call.
 - Talks to Frappe over HTTPS with token auth (`Authorization: token key:secret`).
-- **Safety**: delete/cancel/submit and destructive methods — including this
-  domain's own high-consequence verbs (dispose / push / charge / consolidate /
-  ship / return / receive / sold / settle / onboard) —
-  need the user's yes: a confirmation form the client shows the user (MCP
-  elicitation, protocol 2026-07-28+), or `confirm=true` with clients that cannot show one;
+- **Safety**: delete/cancel/submit, consequential tools and every POS method not known
+  to be a read need the user's yes: a confirmation form the client shows the user, with
+  the call's arguments (MCP elicitation, protocol 2026-07-28+), or `confirm=true` with
+  clients that cannot show one;
   password/credential fields are never transmitted (set those in Desk);
   schema/permission doctypes are read-only.
 

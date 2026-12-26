@@ -432,7 +432,8 @@ def _catalog_missing(exc: FrappeAPIError) -> bool:
 
 # HTTP verb per method, read from the action catalog: Frappe answers 405 when a
 # GET-only endpoint (methods=["GET"]) is POSTed to. Process-wide, keyed by dotted path;
-# the verb belongs to the code, not to the caller.
+# the verb belongs to the code, not to the caller. An empty answer does not: the catalog
+# hides a method from a user who may not run it.
 _VERB_TTL = 600.0
 _VERB_CACHE: dict[str, tuple[float, str]] = {}
 
@@ -457,7 +458,8 @@ def _method_verb(client: Any, method: str) -> str:
         result = None
     row = result[0] if isinstance(result, list) and result else result
     verb = "GET" if _get_only(row) else "POST"
-    _VERB_CACHE[method] = (time.monotonic(), verb)
+    if row is None or isinstance(row, dict):
+        _VERB_CACHE[method] = (time.monotonic(), verb)
     return verb
 
 

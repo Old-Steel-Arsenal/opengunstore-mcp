@@ -1,13 +1,26 @@
 """No path through the generic tools submits or cancels a document without the user's yes."""
+import os
 import unittest
 from unittest.mock import MagicMock, patch
 
-from gunstore_mcp import frappe_client, safety
+from gunstore_mcp import config, frappe_client, safety
 from gunstore_mcp.modes import listing
 from gunstore_mcp.safety import WriteRefused
 from gunstore_mcp.tools import generic
 
 MAPPER = "frappe.model.mapper.make_mapped_doc"
+
+
+CREDS = {"FRAPPE_BASE_URL": "http://pos.invalid", "FRAPPE_API_KEY": "k", "FRAPPE_API_SECRET": "s"}
+
+
+def use_default_config(test):
+    """The built-in write denylist, whatever the developer's own .env says."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("FRAPPE_", "GUNSTORE_MCP_"))}
+    for p in (patch.dict(os.environ, {**env, **CREDS}, clear=True), patch.object(config, "_config", None),
+              patch.object(config, "_load_env", lambda: None)):
+        p.start()
+        test.addCleanup(p.stop)
 
 
 class FakeMCP:
@@ -20,6 +33,7 @@ class FakeMCP:
 
 class Bypass(unittest.TestCase):
     def setUp(self):
+        use_default_config(self)
         mcp = FakeMCP()
         generic.register(mcp)
         self.run_method = mcp.tools["frappe_run_method"]
@@ -205,6 +219,59 @@ class AsksUnlessProvenReadOnly(unittest.TestCase):
         with self.assertRaises(safety.ConfirmationNeeded):
             self.tools["frappe_run_method"]("ffl_core.api.receive_goods.create_item", {"item_code": "X"})
         self.assertEqual(self.client.mock_calls, [])
+
+
+class RolesAndPermissions(unittest.TestCase):
+    """Who may do what is changed in Desk: no path here does it, with or without a yes."""
+
+    def setUp(self):
+        use_default_config(self)
+        mcp = FakeMCP()
+        generic.register(mcp)
+        self.tools = mcp.tools
+        self.client = MagicMock()
+        p = patch.object(generic, "get_client", return_value=self.client)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def refused(self, tool, *args, **kwargs):
+        with self.subTest(tool=tool, args=args), self.assertRaises(WriteRefused) as e:
+            self.tools[tool](*args, **kwargs)
+        self.assertNotIn("confirm=true", str(e.exception))
+        self.assertIn("Desk", str(e.exception))
+        self.assertEqual(self.client.mock_calls, [])
+
+    def test_no_document_that_grants_access_is_writable(self):
+        for doctype in ("User", "Role", "Role Profile", "Module Profile", "User Permission", "User Type",
+                        "Has Role", "User Role Profile", "Custom Role", "Custom DocPerm",
+                        "Role Permission for Page and Report", "User Invitation", "CRM Invitation",
+                        "OAuth Client"):
+            self.refused("frappe_create_document", doctype, {"role": "System Manager"})
+            self.refused("frappe_update_document", doctype, "X", {"roles": [{"role": "System Manager"}]})
+            self.refused("frappe_delete_document", doctype, "X", confirm=True)
+            self.refused("frappe_run_method", "run_doc_method",
+                         {"dt": doctype, "dn": "X", "method": "replicate_role"}, confirm=True)
+            self.refused("frappe_run_method", "run_doc_method",
+                         {"docs": {"doctype": doctype, "name": "X"}, "method": "reset_roles"}, confirm=True)
+
+    def test_no_method_that_grants_access_runs(self):
+        manager = "frappe.core.page.permission_manager.permission_manager."
+        for method in ("crm.api.user.update_user_role", "crm.api.user.add_existing_users",
+                       "crm.api.user.remove_crm_roles_from_user", "crm.api.invite_by_email",
+                       "frappe.core.api.user_invitation.invite_by_email",
+                       "frappe.core.api.user_invitation.resend_invitation",
+                       "frappe.core.doctype.user.user.bulk_add_roles",
+                       "frappe.core.doctype.user.user.bulk_remove_roles",
+                       "frappe.core.doctype.user_permission.user_permission.add_user_permissions",
+                       "frappe.core.doctype.user_permission.user_permission.clear_user_permissions",
+                       manager + "add", manager + "update", manager + "remove", manager + "reset"):
+            self.refused("frappe_run_method", method, {"role": "System Manager"}, confirm=True)
+            self.refused("frappe_run_method", MAPPER, {"method": method, "source_name": "X"}, confirm=True)
+
+    def test_who_holds_a_role_can_still_be_read(self):
+        self.tools["frappe_run_method"](
+            "frappe.core.page.permission_manager.permission_manager.get_users_with_role", {"role": "X"})
+        self.assertTrue(self.client.call_method.called)
 
 
 if __name__ == "__main__":

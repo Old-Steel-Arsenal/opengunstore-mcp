@@ -235,6 +235,13 @@ _BLOCKED_FUNCTIONS = {"savedocs", "execute_code", "update_event", "get_password"
                       "generate_keys"}
 _BLOCKED_GENERIC_METHODS.add("frappe.email.inbox.set_value")  # re-exports frappe.client's
 
+# Methods that change who may do what, under any module; and Desk's permission pages, whose
+# reads stay open.
+_ACCESS_FUNCTIONS = {"update_user_role", "add_existing_users", "remove_crm_roles_from_user",
+                     "invite_by_email", "replicate_role", "bulk_add_roles", "bulk_remove_roles",
+                     "add_user_permissions", "clear_user_permissions"}
+_ACCESS_MODULES = ("frappe.core.page.permission_manager.", "frappe.core.api.user_invitation.")
+
 # Whitelisted controller methods of every document (frappe/model/document.py), as
 # run_doc_method would call them.
 _DOCUMENT_MUTATORS = {"save", "insert", "submit", "cancel", "discard", "delete", "rename"}
@@ -318,6 +325,9 @@ def _blocked_reason(method: str, row: dict | None = None) -> str | None:
     """Why frappe_run_method will not run this method, or None if it will."""
     if method in _BLOCKED_GENERIC_METHODS or method.rsplit(".", 1)[-1] in _BLOCKED_FUNCTIONS:
         return "generic Frappe mutator; use the frappe_*_document tools"
+    if method.rsplit(".", 1)[-1] in _ACCESS_FUNCTIONS \
+            or (method.startswith(_ACCESS_MODULES) and _needs_confirm(method)):
+        return "roles and permissions are changed in Desk, by a person"
     if method in _NEVER_VIA_MCP or method.startswith(_NEVER_VIA_MCP_PREFIXES):
         return "never callable through the MCP (credential, signing, webhook or audit endpoint)"
     if row and row.get("guest"):
@@ -345,23 +355,26 @@ def _inner_methods(kwargs: dict) -> list[str]:
             if isinstance(v := kwargs.get(k), str) and "." in v and METHOD_NAME.fullmatch(v.strip())]
 
 
-def _target(kwargs: dict) -> str:
-    """The document run_doc_method acts on: dt and dn, or the whole document in docs."""
+def _target(kwargs: dict) -> tuple[str, str]:
+    """The (doctype, name) run_doc_method acts on: dt and dn, or the whole document in docs."""
     if kwargs.get("dt"):
-        return f"{kwargs['dt']} {kwargs.get('dn') or ''}".strip()
+        return str(kwargs["dt"]), str(kwargs.get("dn") or "")
     docs = kwargs.get("docs")
     try:
         docs = json.loads(docs) if isinstance(docs, str) else docs
     except ValueError:
         docs = None
-    return f"{docs.get('doctype')} {docs.get('name')}" if isinstance(docs, dict) else "an unnamed document"
+    if not isinstance(docs, dict):
+        return "", ""
+    return str(docs.get("doctype") or ""), str(docs.get("name") or "")
 
 
 def _argument_refusal(method: str, kwargs: dict) -> str | None:
     """Calls the bare path must not make: the dedicated tool does them safely."""
-    if method.rsplit(".", 1)[-1] in ("run_doc_method", "runserverobj") \
-            and str(kwargs.get("method") or "").strip().lower() in _DOCUMENT_MUTATORS:
-        return "use the frappe_*_document tools."
+    if method.rsplit(".", 1)[-1] in ("run_doc_method", "runserverobj"):
+        check_write_allowed(_target(kwargs)[0])
+        if str(kwargs.get("method") or "").strip().lower() in _DOCUMENT_MUTATORS:
+            return "use the frappe_*_document tools."
     for inner in _inner_methods(kwargs):
         blocked = ("one dispatcher inside another; call the method itself"
                    if inner.rsplit(".", 1)[-1] in _DISPATCHERS else None) or _blocked_reason(inner) or _argument_refusal(inner, {})
@@ -579,7 +592,8 @@ def register(mcp: Any) -> None:
         Generic Frappe mutators
         (frappe.client.set_value/insert/save/delete/bulk_update/...) are refused —
         use the structured frappe_*_document tools, which enforce the guards.
-        Also refused: credential, signing-chain, webhook and audit endpoints, the
+        Also refused: credential, signing-chain, webhook and audit endpoints, anything
+        that changes roles or permissions, the
         legacy ffl_integrations.payroc.api aliases (call payments.api), and calls a
         dedicated tool does safely (receive_from_do -> distributor_receive,
         backfill_condition_attributes -> woo_store_maintenance, request_agreement
@@ -612,7 +626,8 @@ def register(mcp: Any) -> None:
         inner = [m for m in _inner_methods(kwargs or {}) if _asks(client, m)]
         if inner or _asks(client, method):
             if method.rsplit(".", 1)[-1] in ("run_doc_method", "runserverobj"):
-                inner = [f"{(kwargs or {}).get('method')} on {_target(kwargs or {})}"]
+                target = " ".join(_target(kwargs or {})).strip() or "an unnamed document"
+                inner = [f"{(kwargs or {}).get('method')} on {target}"]
             require_confirm(" -> ".join([f"run_method {method}", *inner]), confirm)
         stop_if_listing(f"run_method {method}")
         if _method_verb(client, method) == "GET":

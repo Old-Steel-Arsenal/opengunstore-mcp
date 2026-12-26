@@ -42,6 +42,30 @@ class Bypass(unittest.TestCase):
                        "frappe.client.get_password", "frappe.core.doctype.user.user.generate_keys"):
             self.refused(method, {"doc": "{}", "action": "Submit"})
 
+    def test_users_roles_permissions_and_sign_in_stay_in_desk(self):
+        perms = "frappe.core.page.permission_manager.permission_manager."
+        user = "frappe.core.doctype.user.user."
+        for method in (perms + "add", perms + "update", perms + "remove", perms + "reset",
+                       user + "change_password", user + "impersonate", user + "bulk_add_roles",
+                       user + "set_first_password", user + "reset_password", "some.module.impersonate",
+                       "frappe.core.api.user_invitation.invite_by_email", "crm.api.invite_by_email",
+                       "crm.api.user.update_user_role", "crm.api.user.add_existing_users",
+                       "frappe.core.doctype.user_permission.user_permission.add_user_permissions",
+                       "erpnext.setup.doctype.employee.employee.create_user",
+                       "frappe.contacts.doctype.contact.contact.invite_user",
+                       "frappe.email.doctype.email_account.email_account.set_email_password",
+                       "frappe.twofactor.reset_otp_secret", "frappe.integrations.oauth2.approve"):
+            self.assertIn("Desk", self.refused(method, {"user": "x"}))
+            self.refused(MAPPER, {"method": method, "source_name": "X"})
+
+    def test_reading_who_has_which_role_still_works(self):
+        for method in ("frappe.core.page.permission_manager.permission_manager.get_permissions",
+                       "frappe.core.page.permission_manager.permission_manager.get_users_with_role",
+                       "frappe.core.doctype.user.user.get_all_roles", "some.module.update"):
+            with self.subTest(method=method):
+                self.run_method(method, {"role": "Sales User"})
+        self.assertEqual(self.client.call_method.call_count, 4)
+
     def test_a_document_method_cannot_submit_or_cancel(self):
         for alias in ("run_doc_method", "runserverobj", "frappe.handler.run_doc_method"):
             for inner in ("submit", "cancel", "discard", "Submit "):

@@ -124,7 +124,7 @@ claude mcp add gunstore-pos-cpa --scope user \
 | `frappe_delete_document` | delete — needs `confirm=true` |
 | `frappe_submit_document` | submit a draft — needs `confirm=true` |
 | `frappe_cancel_document` | cancel a submitted doc — needs `confirm=true` |
-| `frappe_run_method` | call any whitelisted method by dotted path (credential, signing, webhook and legacy-alias endpoints refused; consequential ones need `confirm`; GET-only endpoints are sent as GET) |
+| `frappe_run_method` | call any whitelisted method by dotted path (user, role, permission and sign-in changes, credential, signing, webhook and legacy-alias endpoints refused; consequential ones need `confirm`; GET-only endpoints are sent as GET) |
 | `run_steps` | run several writes as one list the user confirms once: submits, model moves, receiving, dispositions, payments booked, website listings; stops at the first error (`confirm`) |
 | `list_pos_actions` | search the POS endpoints the signed-in user can run: arguments, roles, whether `confirm` is needed, and the dedicated tool to prefer (needs a POS release with the action catalog) |
 | `frappe_run_report` | run a Script/Query report |

@@ -120,6 +120,7 @@ def register(mcp: Any) -> None:
         """Update an integration's Settings. which: ffl | fastbound | rsr | payroc |
         woocommerce | shipstation | gunbroker |
         sports_south, lipseys, data_service. Credential/password fields are stripped — set those in Desk.
+
         The sandbox switch and the address or host an integration connects to are
         refused on every one of them: a person changes those in Desk.
         On gunbroker the environment, credential and money fields are refused

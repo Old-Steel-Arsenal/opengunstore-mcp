@@ -261,24 +261,26 @@ def register(mcp: Any) -> None:
                 f"Default sales-tax template {tmpls[0]['name']!r} has no "
                 "account_head rows — nothing to roll forward."
             )
+        ledger = [["account", "in", accounts], ["company", "=", company], ["is_cancelled", "=", 0]]
         rows = client.list_documents(
             "GL Entry",
-            fields=["posting_date", "voucher_type", "voucher_no", "debit", "credit"],
-            filters=[["account", "in", accounts], ["company", "=", company],
-                     ["is_cancelled", "=", 0], ["posting_date", "<=", to_date]],
+            fields=["voucher_type", "voucher_no", "debit", "credit"],
+            filters=[*ledger, ["posting_date", ">=", from_date], ["posting_date", "<=", to_date]],
             limit=0,
         ) or []
+        # The POS adds up what came before. Frappe v16 takes a sum only in this form.
+        before = (client.list_documents(
+            "GL Entry", fields=[{"SUM": "debit", "as": "debit"}, {"SUM": "credit", "as": "credit"}],
+            filters=[*ledger, ["posting_date", "<", from_date]], limit=1,
+        ) or [{}])[0]
 
-        opening = 0
+        opening = _cents(before.get("credit")) - _cents(before.get("debit"))
         c_si = c_je = d_si = d_je = 0
         other_c: dict[str, int] = {}
         other_d: dict[str, int] = {}
         total_c = total_d = 0
         for r in rows:
             credit, debit = _cents(r.get("credit")), _cents(r.get("debit"))
-            if str(r.get("posting_date") or "") < from_date:
-                opening += credit - debit
-                continue
             vt = r.get("voucher_type") or "Unknown"
             total_c += credit
             total_d += debit

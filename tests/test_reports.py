@@ -189,7 +189,18 @@ class ReportTools(unittest.TestCase):
 				{"account_head": ""},                          # blank dropped
 				{"account_head": "Sales Tax Payable - OSA"},   # dupe dropped
 			]}
-		self.client.canned[("list", "GL Entry")] = gl_rows
+		self.client.canned[("list", "GL Entry")] = lambda kw: self._gl(gl_rows, kw)
+
+	@staticmethod
+	def _gl(rows, kw):
+		"""The list as the POS answers it: by date, and one row of sums (null for none) for SUM fields."""
+		tests = {"<": str.__lt__, "<=": str.__le__, ">": str.__gt__, ">=": str.__ge__}
+		for field, op, value in kw["filters"]:
+			if field == "posting_date":
+				rows = [r for r in rows if tests[op](r["posting_date"], value)]
+		if isinstance(kw["fields"][0], dict):
+			return [{f["as"]: sum(r[f["SUM"]] for r in rows) if rows else None for f in kw["fields"]}]
+		return rows
 
 	def test_tax_liability_rollforward_and_identity(self):
 		self._prime_tax([
@@ -243,6 +254,23 @@ class ReportTools(unittest.TestCase):
 		out = self.tools["tax_liability"]("2026-07-01", "2026-07-31")
 		self.assertEqual(out["collected"]["sales_invoices"], 0.30)  # not 0.30000000000000004
 		self.assertEqual(out["closing_balance"], 0.30)
+
+	def test_tax_liability_downloads_only_the_period(self):
+		old = [{"posting_date": f"{year}-06-15", "voucher_type": "Sales Invoice", "voucher_no": "SI-0",
+			"debit": 0.1, "credit": 100.1} for year in range(2016, 2026) for _ in range(20)]
+		answered = []
+		self._prime_tax(old + [{"posting_date": "2026-07-01", "voucher_type": "Sales Invoice",
+			"voucher_no": "SI-1", "debit": 0, "credit": 8.25}])
+		gl = self.client.canned[("list", "GL Entry")]
+		self.client.canned[("list", "GL Entry")] = lambda kw: answered.append(gl(kw)) or answered[-1]
+		out = self.tools["tax_liability"]("2026-07-01", "2026-07-31")
+		self.assertEqual((out["opening_balance"], out["closing_balance"]), (20000.00, 20008.25))
+		self.assertLessEqual(sum(len(rows) for rows in answered), 2)
+		for _, doctype, kw in self.client.calls:
+			if doctype == "GL Entry":
+				self.assertIn(["is_cancelled", "=", 0], kw["filters"])
+				self.assertIn(["company", "=", "Old Steel Arsenal"], kw["filters"])
+				self.assertIn(["account", "in", ["Sales Tax Payable - OSA"]], kw["filters"])
 
 	def test_tax_liability_no_default_template_fails_closed(self):
 		self.client.canned[("list", "Sales Taxes and Charges Template")] = []

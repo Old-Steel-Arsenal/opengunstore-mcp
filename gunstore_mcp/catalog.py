@@ -303,8 +303,6 @@ METHOD_READS: frozenset[str] = frozenset(f"{module}.{name}" for module, names in
     "osa_dropship.console": "catalog_vocab pricing_settings_get pricing_simulate rules_apply_status",
     "osa_dropship.web_router": "route_queue",
     "osa_range.api.board": "checkout_preview",
-    # Not a read: the scheduler's own scan. It is not whitelisted, so the POS refuses it here.
-    "osa_dropship.listing_sync": "sync_listings",
     # Mappers return an unsaved document. The method they are given is judged by itself.
     "frappe.model.mapper": "make_mapped_doc map_docs",
     "erpnext.selling.doctype.quotation.quotation": "make_sales_order",

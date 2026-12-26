@@ -259,7 +259,7 @@ class EveryWritePath(unittest.TestCase):
         self.tools["frappe_update_document"](DT, DT, {"page_size": 50})
         self.assertEqual(self.client.calls[-1],
             ("PUT", DT, DT, {"page_size": 50}))
-        self.tools["frappe_run_method"]("osa_dropship.listing_sync.sync_listings")
+        self.tools["frappe_run_method"]("osa_dropship.listing_sync.sync_listings", confirm=True)
         self.tools["frappe_run_method"](
             "some.app.get_value", {"doctype": DT, "fieldname": "sandbox_mode"})
 

@@ -1130,6 +1130,7 @@ _GB_ORDER_METHODS: dict[str, str] = {
     "push_shipment": _GB + "fulfillment.push_gb_shipment",
     "push_tracking": _GB + "fulfillment.push_tracking_now",
     "retry_invoice": _GB + "revenue.create_gb_invoice_now",
+    "pickup": _GB + "pickup.pickup_gb_order",
 }
 
 _GB_PAYMENT_MODES = ("GunBroker Check", "GunBroker Card")
@@ -1398,7 +1399,7 @@ def register_channels(mcp: Any) -> None:
         gunbroker_order: str,
         action: Literal["assign_unit", "unassign_unit", "mark_unit_refunded",
                         "undo_unit_refunded", "push_shipment", "push_tracking",
-                        "retry_invoice"],
+                        "retry_invoice", "pickup"],
         row_name: str | None = None, serial_no: str | None = None,
         confirm: bool = False,
     ) -> Any:
@@ -1422,6 +1423,10 @@ def register_channels(mcp: Any) -> None:
           (after Dispose). {ok: false, reason} when there is no live label yet.
         * retry_invoice — retry the revenue booking of a disposed order whose
           invoice failed, stopped in Draft, or posted without its receipt.
+        * pickup — the buyer named THIS store as the dealer (store_pickup on the
+          card): opens the $0 counter ticket the 4473 runs on (pos_invoice), or
+          returns the open one. The money stays on the GunBroker invoice, posted when
+          the ticket is submitted. Such an order cannot be disposed or shipped.
 
         Check banned_customer on the single-order card first. Counter roles."""
         key = _pick(_GB_ORDER_METHODS, action, "action")

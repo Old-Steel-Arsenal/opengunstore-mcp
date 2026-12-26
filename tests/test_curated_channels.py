@@ -279,7 +279,8 @@ class GbOrderAction(Base):
 	def test_order_actions(self):
 		for action, method in [("push_shipment", "fulfillment.push_gb_shipment"),
 				("push_tracking", "fulfillment.push_tracking_now"),
-				("retry_invoice", "revenue.create_gb_invoice_now")]:
+				("retry_invoice", "revenue.create_gb_invoice_now"),
+				("pickup", "pickup.pickup_gb_order")]:
 			self.tools["gb_order_action"]("GBO-1", action, confirm=True)
 			self.assertEqual(self._last(),
 				("call_method", GB + method, {"gunbroker_order": "GBO-1"}))

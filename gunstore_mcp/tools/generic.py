@@ -185,6 +185,7 @@ _ALWAYS_CONFIRM_METHODS = {
     "ffl_integrations.gunbroker.fulfillment.mark_payment_received",
     "ffl_integrations.gunbroker.fulfillment.correct_payment_details",
     "ffl_integrations.gunbroker.fulfillment.assign_gb_unit_serial",
+    "ffl_integrations.gunbroker.pickup.pickup_gb_order",
     "ffl_integrations.gunbroker.revenue.create_gb_invoice_now",
     "ffl_integrations.payments.hub.toggle",
     "ffl_integrations.payments.hub.save_card_on_file",

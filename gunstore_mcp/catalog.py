@@ -195,6 +195,7 @@ METHOD_TO_TOOL: dict[str, str] = {
     "ffl_integrations.gunbroker.fulfillment.push_gb_shipment": "gb_order_action",
     "ffl_integrations.gunbroker.fulfillment.push_tracking_now": "gb_order_action",
     "ffl_integrations.gunbroker.revenue.create_gb_invoice_now": "gb_order_action",
+    "ffl_integrations.gunbroker.pickup.pickup_gb_order": "gb_order_action",
     # gb_dispose_order
     "ffl_integrations.gunbroker.fulfillment.dispose_gb_order": "gb_dispose_order",
     # card_processor_test_connection

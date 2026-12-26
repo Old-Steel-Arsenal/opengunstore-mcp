@@ -73,7 +73,19 @@ MCP_NEVER_WRITES: dict[str, frozenset[str]] = {
     # Turning a card processor on or off goes through payments.hub.toggle, which
     # refuses a second active processor:
     # frappe_run_method('ffl_integrations.payments.hub.toggle', ..., confirm=true).
-    "Payroc Settings": frozenset({"enabled"}),
+    "Payroc Settings": frozenset({"enabled", "sandbox_mode", "base_url_override"}),
+    # Where each integration sends its stored key or login, and sandbox or live.
+    "ShipStation Settings": frozenset({"sandbox_mode", "base_url_override"}),
+    "FastBound Settings": frozenset({"base_url"}),
+    "WooCommerce Settings": frozenset({"store_url"}),
+    "RSR Settings": frozenset({"ftp_host", "api_base_url"}),
+    "Sports South Settings": frozenset({"sandbox_mode", "base_url"}),
+    "Lipseys Settings": frozenset({"base_url"}),
+    "Data Service Settings": frozenset({"endpoint"}),
+    "OSA AI Settings": frozenset({"connector_url"}),
+    # Another store's POS: set with its login, by configure_partner_pos / configure_consignor_pos.
+    "Customer": frozenset({"osa_peer_pos_url"}),
+    "Supplier": frozenset({"osa_peer_pos_url"}),
     # The SNS stamps are the site's record of a verified message; an automatic email's mode goes through
     # marketing_automation(action='set_mode'), one row by key on the POS.
     "Marketing Settings": frozenset({"sns_confirmed_at", "sns_confirmed_topic", "automations"}),
@@ -178,9 +190,9 @@ def _forbidden_hit(doctype: str, names) -> list[str]:
 def _refuse(doctype: str, hit: list[str]) -> None:
     raise WriteRefused(
         f"Refused: {hit} cannot be set through the MCP on '{doctype}'. "
-        f"These pick the live environment, hold credentials, move money, erase "
-        f"records or have a dedicated tool — a person changes them in Desk, or the "
-        f"tool does, not a raw write. Not writable here: "
+        f"These pick the live environment or the address a stored key is sent to, "
+        f"hold credentials, move money, erase records or have a dedicated tool — a "
+        f"person changes them in Desk, or the tool does, not a raw write. Not writable here: "
         f"{sorted(MCP_NEVER_WRITES[doctype])}."
     )
 

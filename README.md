@@ -426,6 +426,7 @@ writes and is kept so no deployment has to move).
   **locally only**; keep `.env` out of git (it is, by default). The remote connector
   holds no key — see "Remote connector" above.
 - Credentials never transit the MCP: password-type and credential-named fields are
-  stripped from every write. Set secrets in Desk directly.
+  stripped from every write. Set secrets in Desk directly. The sandbox switch and the
+  address each integration connects to, where its stored key is sent, are refused too.
 - All writes are logged by Frappe under the key's user (audit trail).
 - To revoke access, regenerate that user's keys in Desk.

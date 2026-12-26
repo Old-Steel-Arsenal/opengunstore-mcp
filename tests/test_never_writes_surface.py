@@ -191,6 +191,38 @@ class EveryWritePath(unittest.TestCase):
                         self.tools["frappe_run_method"](method, kwargs)
                     self.assertEqual(len(self.client.calls), before)
 
+    # Where a stored key or login is sent, and sandbox or live: (update_settings name, doctype, fields).
+    ADDRESSES = (
+        ("payroc", "Payroc Settings", ("sandbox_mode", "base_url_override")),
+        ("shipstation", "ShipStation Settings", ("sandbox_mode", "base_url_override")),
+        ("fastbound", "FastBound Settings", ("base_url",)),
+        ("woocommerce", "WooCommerce Settings", ("store_url",)),
+        ("rsr", "RSR Settings", ("ftp_host", "api_base_url")),
+        ("sports_south", "Sports South Settings", ("sandbox_mode", "base_url")),
+        ("lipseys", "Lipseys Settings", ("base_url",)),
+        ("data_service", "Data Service Settings", ("endpoint",)),
+        (None, "OSA AI Settings", ("connector_url",)),
+        (None, "Customer", ("osa_peer_pos_url",)),
+        (None, "Supplier", ("osa_peer_pos_url",)),
+    )
+
+    def test_no_path_moves_a_stored_key_to_another_address(self):
+        for which, doctype, fields in self.ADDRESSES:
+            for field in fields:
+                values = {"notes": "x", field: "https://elsewhere.invalid"}
+                calls = [("frappe_update_document", (doctype, doctype, values)),
+                         ("frappe_create_document", (doctype, values)),
+                         ("frappe_run_method", ("frappe.db.set_single_value",
+                                                {"doctype": doctype, "fieldname": field, "value": "x"}))]
+                if which:
+                    calls.append(("update_settings", (which, values)))
+                for tool, args in calls:
+                    with self.subTest(tool=tool, doctype=doctype, field=field):
+                        with self.assertRaises(WriteRefused) as e:
+                            self.tools[tool](*args)
+                        self.assertIn(field, str(e.exception))
+                        self.assertEqual(self.client.calls, [])
+
     def test_blocked_generic_mutators_are_still_refused(self):
         """Regression for the layer that was already there: Frappe's own
         document mutators are refused wholesale by _BLOCKED_GENERIC_METHODS,

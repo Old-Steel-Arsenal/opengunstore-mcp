@@ -338,8 +338,7 @@ class CuratedTools(unittest.TestCase):
 		))
 
 	def test_update_settings_other_doctypes_are_not_narrowed(self):
-		"""The never-writes rule is GunBroker-only on purpose; widening it to the
-		other seven Settings is a separate decision, not a side effect."""
+		"""Only the named fields of the other Settings are refused, not the doctype."""
 		self.tools["update_settings"]("woocommerce", {"enabled": 1})
 		self.assertEqual(self._last()[:3],
 			("update_document", "WooCommerce Settings", "WooCommerce Settings"))

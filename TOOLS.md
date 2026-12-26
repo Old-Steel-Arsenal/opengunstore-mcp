@@ -122,7 +122,8 @@ through any MCP path. The ten keys `enabled`, `sandbox_mode`, `base_url_override
 when any of them is present in `update_settings`, `frappe_update_document`,
 `frappe_create_document` or the field setters reachable through `frappe_run_method`. The
 call is not partially applied, because a half-applied write is worse than none. These
-fields are changed by a person in the Desk. `tests/test_never_writes_surface.py` feeds the
+fields are changed by a person in the Desk. The sandbox switch and address of the other
+integrations are refused the same way (section 8). `tests/test_never_writes_surface.py` feeds the
 forbidden keys to every registered tool and statically checks that any new tool that
 writes a document body goes through the same guard.
 
@@ -433,7 +434,7 @@ Service page in the Desk.
 | Task | Tool | Confirm | Notes |
 |---|---|---|---|
 | Read an integration's configuration | `get_settings` | no | `ffl`, `fastbound`, `rsr`, `payroc`, `woocommerce`, `shipstation`, `gunbroker`, `sports_south`, `lipseys` or `data_service` |
-| Change configuration (non-secret fields) | `update_settings` | no | Password and key fields are stripped; change those in the Desk. `FFL Settings.store_customer_id_numbers` (switching it off erases stored IDs) and `Payroc Settings.enabled` (use `payments.hub.toggle`) are refused on every write path |
+| Change configuration (non-secret fields) | `update_settings` | no | Password and key fields are stripped; change those in the Desk. `FFL Settings.store_customer_id_numbers` (switching it off erases stored IDs) and `Payroc Settings.enabled` (use `payments.hub.toggle`) are refused on every write path. So are the sandbox switch and the address each integration connects to (`sandbox_mode`, `base_url_override`, `base_url`, `store_url`, `ftp_host`, `api_base_url`, `endpoint`): the stored key goes there, so a person changes them in the Desk |
 | Why the card terminal will not charge | `card_processor_test_connection` | no | Read-only. Each processor's switch vs readiness, a live probe, and optionally the terminals the active processor may use |
 | Installed POS extensions, their updates, what turning one off interrupts | `extensions_status(extension?)` | no | Read-only. System Manager |
 | Refresh, enable, disable, install or update an extension | `manage_extension` | `enable`, `disable`, `install`, `update` | System Manager. `refresh` and `update_preview` change nothing installed. An update is two steps: `update_preview` shows the new and high-risk permissions, and `update` runs only when `accept_permissions` echoes them. Uninstall is `frappe_run_method('ffl_core.api.extensions.uninstall_from_site', {extension, confirm_id: extension}, confirm=true)` |

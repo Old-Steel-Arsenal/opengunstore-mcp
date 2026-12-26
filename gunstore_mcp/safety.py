@@ -7,6 +7,7 @@ Concerns kept in one place so generic and curated tools can't diverge:
   - check_write_allowed: structural/permission doctypes are read-only here.
   - check_fields_writable: some fields are not writable through the MCP at all.
   - check_method_call_writable: the same rule, for the run_method escape hatch.
+  - refuse_stray: an argument that does not belong to the chosen action.
   - stripped_note: uniform "field X was not sent" response wrapper.
 """
 from __future__ import annotations
@@ -310,6 +311,22 @@ def require_reason(action: str, reason: str | None) -> str:
             "in the audit trail)."
         )
     return reason
+
+
+def is_given(value) -> bool:
+    """An argument counts as passed unless it is None, blank or False (a default)."""
+    if value is None or value is False:
+        return False
+    return bool(value.strip()) if isinstance(value, str) else True
+
+
+def refuse_stray(what: str, allowed, values: dict) -> None:
+    """Refuse the arguments that do not belong to `what` (one action of a tool): dropped
+    silently, they would hide a mistake."""
+    stray = sorted(k for k, v in values.items() if is_given(v) and k not in allowed)
+    if stray:
+        raise ValueError(f"{stray} do not apply to {what} — refusing rather than dropping them "
+                         "silently.")
 
 
 def check_write_allowed(doctype: str) -> None:

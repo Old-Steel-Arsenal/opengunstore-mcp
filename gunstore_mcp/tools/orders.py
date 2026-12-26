@@ -33,7 +33,7 @@ import time
 from typing import Any, Literal
 
 from ..frappe_client import get_client
-from ..safety import WriteRefused, require_confirm, require_reason
+from ..safety import WriteRefused, is_given, require_confirm, require_reason
 
 _MO = "ffl_core.api.manual_order."
 _PAY = "ffl_integrations.payments.api."
@@ -271,7 +271,7 @@ def _poll(fn, wait_seconds: int) -> Any:
 def _only(action: str, given: dict, allowed: tuple = (), required: tuple = ()) -> None:
     """Refuse an argument that does not belong to ``action`` (it would be silently ignored),
     and a missing one it needs."""
-    extra = sorted(k for k, v in given.items() if v not in (None, False, 0, "") and k not in allowed)
+    extra = sorted(k for k, v in given.items() if is_given(v) and k not in allowed)
     if extra:
         raise ValueError(f"{extra} do(es) not apply to action={action!r}; it takes {list(allowed)}.")
     missing = [k for k in required if given.get(k) in (None, "")]
@@ -653,7 +653,7 @@ def register(mcp: Any) -> None:
         given = {"invoice_name": invoice_name, "customer": customer, "items": items,
                  "mode_of_payment": mode_of_payment, "amount": amount, "reference": reference,
                  "terminal": terminal, "save_card": save_card, "instruction_id": instruction_id,
-                 "wait_seconds": wait_seconds, "reason": reason}
+                 "wait_seconds": wait_seconds or None, "reason": reason}
         spec = {
             "open": (("customer", "items"), ("customer", "items")),
             "tender": (("invoice_name", "mode_of_payment", "amount", "reference"),
@@ -810,7 +810,7 @@ def register(mcp: Any) -> None:
         instruction_id blank = the invoice's one waiting charge (refused when there is not
         exactly one). confirm=true for start and cancel."""
         given = {"amount": amount, "terminal": terminal, "save_card": save_card,
-                 "instruction_id": instruction_id, "wait_seconds": wait_seconds}
+                 "instruction_id": instruction_id, "wait_seconds": wait_seconds or None}
         spec = {"start": ("amount", "terminal", "save_card"),
                 "poll": ("instruction_id", "wait_seconds"),
                 "cancel": ("instruction_id",)}

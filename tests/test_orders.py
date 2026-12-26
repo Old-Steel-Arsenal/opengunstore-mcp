@@ -649,7 +649,7 @@ class CardTerminalCharge(Base):
     def test_arguments_must_belong_to_the_action(self):
         t = self.t("card_terminal_charge")
         for kwargs in [{"action": "poll", "amount": 5}, {"action": "start", "instruction_id": "I"},
-                       {"action": "cancel", "wait_seconds": 5}]:
+                       {"action": "cancel", "wait_seconds": 5}, {"action": "poll", "amount": 0}]:
             with self.subTest(**kwargs), self.assertRaisesRegex(ValueError, "not apply"):
                 t("SI-1", confirm=True, **kwargs)
         with self.assertRaisesRegex(ValueError, "more than 0"):

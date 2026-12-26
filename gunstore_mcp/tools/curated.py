@@ -8,8 +8,8 @@ from typing import Any, Literal
 
 from ..config import HTTP, _load_env, get_transport
 from ..frappe_client import FrappeAPIError, get_client
-from ..safety import (WriteRefused, check_fields_writable, require_confirm, require_reason,
-                      strip_passwords, stripped_note)
+from ..safety import (WriteRefused, check_fields_writable, refuse_stray, require_confirm,
+                      require_reason, strip_passwords, stripped_note)
 
 _SETTINGS = {
     "ffl": "FFL Settings",
@@ -1266,13 +1266,8 @@ def register_channels(mcp: Any) -> None:
 
         Arguments that do not belong to the action are refused."""
         key = _pick(_STORE_SWEEP_ARGS, action, "action")
-        given = {"serials": serials, "item_codes": item_codes, "under": under,
-                 "batch_size": batch_size}
-        stray = sorted(k for k, v in given.items()
-                       if v is not None and k not in _STORE_SWEEP_ARGS[key])
-        if stray:
-            raise ValueError(f"{stray} do not apply to {key} — refusing rather than "
-                             "dropping them silently.")
+        refuse_stray(key, _STORE_SWEEP_ARGS[key], {
+            "serials": serials, "item_codes": item_codes, "under": under, "batch_size": batch_size})
         if key == "backfill_attributes" and apply and not (serials or item_codes):
             raise ValueError("backfill_attributes with apply=true needs serials or "
                              "item_codes: a whole-store push is synchronous and would "

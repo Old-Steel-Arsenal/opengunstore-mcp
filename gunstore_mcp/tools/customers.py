@@ -24,7 +24,7 @@ import datetime
 from typing import Any, Literal
 
 from ..frappe_client import get_client
-from ..safety import check_fields_writable, require_confirm, require_reason
+from ..safety import check_fields_writable, refuse_stray, require_confirm, require_reason
 
 _CF = "ffl_core.customer_flags."
 _CP = "ffl_core.customer_profile."
@@ -52,13 +52,6 @@ _MANAGE_REQUIRED = {
 
 def _clean(value: str | None) -> str:
     return (value or "").strip()
-
-
-def _refuse_stray(what: str, given: dict, allowed) -> None:
-    stray = sorted(k for k, v in given.items() if v and k not in allowed)
-    if stray:
-        raise ValueError(f"{stray} do not apply to {what} — refusing rather than dropping "
-                         "them silently.")
 
 
 _SAVED_KEYS = ("name", "customer_name", "customer_status", "status_reason", "customer_alerts",
@@ -231,7 +224,7 @@ def register(mcp: Any) -> None:
             raise ValueError(f"action must be one of {', '.join(_MANAGE_ARGS)} (got {action!r}).")
         given = {"into": _clean(into), "reason": _clean(reason), "status": status,
                  "message": _clean(message)}
-        _refuse_stray(f"action {action}", given, _MANAGE_ARGS[action])
+        refuse_stray(f"action {action}", _MANAGE_ARGS[action], given)
         missing = [k for k in _MANAGE_REQUIRED[action] if not given[k]]
         if missing:
             raise ValueError(f"action {action} needs {', '.join(missing)}.")
@@ -374,18 +367,18 @@ def register(mcp: Any) -> None:
         if not agreement:
             raise ValueError("agreement is required.")
         if action == "void":
-            _refuse_stray("action void", {
+            refuse_stray("action void", (), {
                 "file_url": _clean(file_url), "signer_name": _clean(signer_name),
                 "paper_signed_on": _clean(paper_signed_on),
                 "participant_is_minor": participant_is_minor,
-                "signer_relationship": signer_relationship != "Self"}, ())
+                "signer_relationship": signer_relationship != "Self"})
             reason = require_reason(f"agreement_manage void {agreement}", reason)
             require_confirm(f"agreement_manage void {agreement}", confirm)
             return get_client().call_method(_AG + "void_agreement",
                                             {"name": agreement, "reason": reason})
         if action != "record_paper":
             raise ValueError(f"action must be void or record_paper (got {action!r}).")
-        _refuse_stray("action record_paper", {"reason": _clean(reason)}, ())
+        refuse_stray("action record_paper", (), {"reason": reason})
         file_url, signer_name, day = _clean(file_url), _clean(signer_name), _clean(paper_signed_on)
         missing = [k for k, v in (("file_url", file_url), ("signer_name", signer_name),
                                   ("paper_signed_on", day)) if not v]

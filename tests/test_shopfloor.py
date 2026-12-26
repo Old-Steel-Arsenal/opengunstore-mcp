@@ -301,6 +301,10 @@ class CashDrawer(ShopfloorBase):
               "memo": "lunch", "receipt": None}),
         ])
 
+    def test_record_entry_takes_a_blank_as_not_given(self):
+        self.tool("cash_drawer_record_entry")("deposit", 5, memo=" ", expense_account="", confirm=True)
+        self.assertEqual(self.client.calls[-1][2], {"company": None, "amount": 5, "reference": None})
+
     def test_record_entry_refuses_bad_shapes_before_any_call(self):
         f = self.tool("cash_drawer_record_entry")
         bad = [

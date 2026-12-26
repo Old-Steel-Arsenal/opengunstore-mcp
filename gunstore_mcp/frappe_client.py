@@ -29,6 +29,16 @@ from .modes import (
 )
 
 
+# Methods that work through many records in one request. The POS cuts a request at 120 s: a
+# shorter wait here would report a failure while it goes on.
+_BULK_TIMEOUT = 130
+_BULK_METHODS = frozenset({
+    "ffl_woo_sync.woocommerce.client_api.push_item_now",
+    "ffl_woo_sync.woocommerce.client_api.reconcile_now",
+    "ffl_integrations.atf.ez_check.re_verify_all",
+    "ffl_integrations.rsr.promote.backfill_from_rsr",
+})
+
 _remote_session: requests.Session | None = None
 
 
@@ -282,6 +292,8 @@ class FrappeClient:
                     timeout: int | None = None) -> Any:
         self._cpa_check_method(method)
         _refuse_sign_in_records(kwargs)
+        if method in _BULK_METHODS:
+            timeout = timeout or max(self.timeout, _BULK_TIMEOUT)
         return self._request("POST", _method_path(method), json_body=kwargs or {},
                              timeout=timeout)
 

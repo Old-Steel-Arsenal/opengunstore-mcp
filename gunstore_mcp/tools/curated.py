@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from ..config import HTTP, _load_env, get_transport
 from ..frappe_client import FrappeAPIError, get_client
-from ..safety import (check_fields_writable, require_confirm, require_reason,
+from ..safety import (WriteRefused, check_fields_writable, require_confirm, require_reason,
                       strip_passwords, stripped_note)
 
 _SETTINGS = {
@@ -151,7 +151,10 @@ def register(mcp: Any) -> None:
         Per-serial firearms push every Active Serial No individually; non-firearm
         and uniform-price firearms push a single item-level product. For ONE gun
         use woo_push_serial instead. site: retail (the only store). Consequential
-        — confirm=true."""
+        — confirm=true.
+
+        Slow with many guns (up to 2 minutes). After a timeout, read woo_synced_at on the
+        Serial Nos before pushing again: some went through."""
         require_confirm(f"woo_push_item {item_code} ({site})", confirm)
         return get_client().call_method(
             "ffl_woo_sync.woocommerce.client_api.push_item_now",
@@ -172,7 +175,10 @@ def register(mcp: Any) -> None:
     def woo_reconcile(item_code: str, site: Literal["retail"] = "retail", confirm: bool = False) -> Any:
         """Push the item-level product AND all Active Serial Nos for an Item in
         one call. Suitable for the initial listing of a per-serial firearm where
-        everything needs to go live at once. site: retail (the only store). confirm=true."""
+        everything needs to go live at once. site: retail (the only store). confirm=true.
+
+        Slow with many guns (up to 2 minutes). After a timeout, read woo_synced_at on the
+        Serial Nos before running it again: some went through."""
         require_confirm(f"woo_reconcile {item_code} ({site})", confirm)
         return get_client().call_method(
             "ffl_woo_sync.woocommerce.client_api.reconcile_now",
@@ -565,8 +571,11 @@ def register(mcp: Any) -> None:
 
     @mcp.tool()
     def reverify_all_ffls(confirm: bool = False) -> Any:
-        """Re-run ATF EZ Check for EVERY FFL supplier on file (batch re-verification).
-        confirm=true."""
+        """Re-run ATF EZ Check for every ATF FFL Record on file: suppliers, dealers and any
+        other FFL looked up before. confirm=true.
+
+        Slow: one live lookup per record. The POS stops after 2 minutes and keeps the
+        records done so far; read ATF FFL Record before running it again."""
         require_confirm("reverify_all_ffls", confirm)
         return get_client().call_method("ffl_integrations.atf.ez_check.re_verify_all")
 
@@ -588,11 +597,20 @@ def register(mcp: Any) -> None:
         item_codes: list[str] | str | None = None, confirm: bool = False
     ) -> Any:
         """Backfill manufacturer / model / caliber / etc. on existing Items from the
-        RSR catalog (fills only empty fields, never overwrites). item_codes omitted =
-        all RSR-linked items. confirm=true."""
+        RSR catalog (fills only empty fields, never overwrites). item_codes: the Items to
+        fill, required. confirm=true.
+
+        One remote lookup per Item, saved together at the end: send a long list in
+        batches. After a timeout, send smaller batches; filling an Item twice does no harm."""
+        if isinstance(item_codes, str):
+            item_codes = item_codes.split(",")
+        codes = [c.strip() for c in item_codes or [] if c.strip()]
+        if not codes:
+            raise WriteRefused("Refused: give item_codes, the Items to fill. The whole catalog does "
+                               "not fit in one request.")
         require_confirm("backfill_from_rsr", confirm)
         return get_client().call_method(
-            "ffl_integrations.rsr.promote.backfill_from_rsr", {"item_codes": item_codes}
+            "ffl_integrations.rsr.promote.backfill_from_rsr", {"item_codes": codes}
         )
 
     # ---- E. order / fulfillment queue (the Pending Order page's actions) ------

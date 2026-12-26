@@ -159,7 +159,7 @@ where the reason it was ended is visible.
 | Set a counted quantity | `set_stock` | yes | Leaves an audit record with the reason |
 | Flag or clear "needs gunsmith" | `toggle_service_need` | yes | Opens or closes the gunsmith ToDo |
 | Turn an RSR catalog row into a sellable Item | `promote_to_item` | yes | Manufacturer, model, caliber and image carried over |
-| Fill an Item's empty fields from RSR data | `backfill_from_rsr` | yes | Fills blanks only; never overwrites |
+| Fill an Item's empty fields from RSR data | `backfill_from_rsr` | yes | Fills blanks only; never overwrites. `item_codes` is required: one remote lookup per Item, so send a long list in batches |
 | Per-gun cost of a model's in-stock guns | `firearm_costs` | no | Read before `correct_firearm(action='cost')`; `cash_payout` says whether a payout difference can be booked. Stock Manager |
 | Correct a gun's acquisition cost or a mistyped serial | `correct_firearm(action=cost\|serial_number)` | yes, with `reason` | `cost` books a Stock Reconciliation (and, with `payout_was_different`, the payout difference); `serial_number` renames the Serial No, its A&D record and the FastBound item together. Stock Manager |
 
@@ -414,7 +414,7 @@ portal dealer's session identity and are refused when called with an admin key (
 | Start a 4473 for a customer transfer in (transfer fee) | `start_transfer_4473` | yes | Server creates the POS invoice with a $0 gun line and a transfer-fee line; look up the fee with `frappe_run_method` on `ffl_core.firearm.get_transfer_config` |
 | Verify an FFL number (eZ Check) | `atf_verify_ffl` | no | Verifies online and stores or updates the ATF FFL Record |
 | Verify a supplier's FFL | `verify_supplier_ffl` | no | Also updates the verification status on the supplier |
-| Re-verify every FFL supplier | `reverify_all_ffls` | yes | Bulk |
+| Re-verify every FFL on file | `reverify_all_ffls` | yes | One live lookup per ATF FFL Record (suppliers, dealers and any other FFL looked up before). The POS stops after 2 minutes and keeps what is done |
 | Verify a **customer's** (dealer's) FFL | `verify_customer_ffl` | no | Stamps the eZ Check result on the Customer; dispose and dealer shipments need a Verified, unexpired licence |
 | Re-check a register ticket's 4473 and get the next step | `refresh_4473_status` | no | Only restores flags the committed bound-book entries already prove. It writes those flags, so it is never on a read-only surface |
 | Close out a 4473 the normal flow left open | `resolve_4473(action=attest_paper\|redo\|abandon)` | yes | `attest_paper` (Paper 4473 Mode) records the signed-in user as the attester, so it runs on the remote connector only. `redo` and `abandon` are manager actions with a reason |

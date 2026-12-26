@@ -305,6 +305,15 @@ class CuratedTools(unittest.TestCase):
 			{"item_codes": ["A"]},
 		))
 
+	def test_backfill_from_rsr_names_its_items(self):
+		# With none the POS looks every barcoded Item up in one request and saves only at the end.
+		for item_codes in (None, [], "", " , ", [" "]):
+			with self.subTest(item_codes=item_codes), self.assertRaisesRegex(WriteRefused, "item_codes"):
+				self.tools["backfill_from_rsr"](item_codes, confirm=True)
+		self.assertEqual(self.client.calls, [])
+		self.tools["backfill_from_rsr"]("A, B", confirm=True)
+		self.assertEqual(self._last()[2], {"item_codes": ["A", "B"]})
+
 	# ------------------------------------------ E: settings map additions
 
 	def test_get_settings_gunbroker(self):

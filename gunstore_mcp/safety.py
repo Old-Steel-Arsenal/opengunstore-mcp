@@ -298,6 +298,15 @@ def require_confirm(action: str, confirm: bool) -> None:
         )
 
 
+_PRICED = frozenset({"Item", "Serial No", "Item Price"})
+_PRICE_FIELD = re.compile(r"(price|rate|bid)$")
+
+
+def price_changes(doctype: str, values: dict) -> list[str]:
+    """The prices and costs an update would write, as the user is asked about them."""
+    return [f"{k} to {v}" for k, v in values.items() if doctype in _PRICED and _PRICE_FIELD.search(k)]
+
+
 def require_reason(action: str, reason: str | None) -> str:
     """Validate the mandatory reason on cancel-class ops; returns it stripped.
 

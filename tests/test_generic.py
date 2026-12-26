@@ -3,9 +3,11 @@ gate on frappe_run_method (incl. the domain verbs dispose/push/charge/
 consolidate) and the blocked generic Frappe mutators."""
 from __future__ import annotations
 
+import os
 import unittest
 from unittest.mock import patch
 
+from gunstore_mcp import config
 from gunstore_mcp.safety import WriteRefused
 from gunstore_mcp.tools import generic
 
@@ -29,6 +31,42 @@ class FakeMCP:
 			self.tools[fn.__name__] = fn
 			return fn
 		return deco
+
+
+class PricesAreAskedAbout(unittest.TestCase):
+	def setUp(self):
+		mcp = FakeMCP()
+		generic.register(mcp)
+		self.create, self.update = mcp.tools["frappe_create_document"], mcp.tools["frappe_update_document"]
+		self.written = []
+		client = type("Client", (), {
+			"update_document": lambda _s, *args: self.written.append(args) or {"ok": True},
+			"create_document": lambda _s, *args: self.written.append(args) or {"ok": True}})()
+		for patcher in (patch.object(generic, "get_client", return_value=client),
+				patch.dict(os.environ, {"FRAPPE_BASE_URL": "http://x.localhost", "FRAPPE_API_KEY": "k",
+					"FRAPPE_API_SECRET": "s"}), patch.object(config, "_config", None)):
+			patcher.start()
+			self.addCleanup(patcher.stop)
+
+	def test_a_price_is_named_and_waits_for_the_user(self):
+		new_price = {"item_code": "GLOCK-19", "price_list": "Standard Selling", "price_list_rate": 549}
+		for call, asked in (
+				(lambda **kw: self.update("Serial No", "SN-1", {"sell_price": 799, "storage_location": "A1"}, **kw), "sell_price to 799"),
+				(lambda **kw: self.update("Item Price", "IP-1", {"price_list_rate": 549}, **kw), "price_list_rate to 549"),
+				(lambda **kw: self.update("Serial No", "SN-1", {"gb_starting_bid": 1}, **kw), "gb_starting_bid to 1"),
+				(lambda **kw: self.create("Item Price", new_price, **kw), "GLOCK-19 to 549")):
+			with self.assertRaisesRegex(WriteRefused, asked):
+				call()
+			self.assertEqual(self.written, [])
+			call(confirm=True)
+			self.assertEqual(len(self.written), 1)
+			self.written.clear()
+
+	def test_everything_else_goes_through_as_before(self):
+		self.update("Serial No", "SN-1", {"storage_location": "A1", "price_list": "Standard Selling"})
+		self.update("Customer", "Pat", {"mobile_no": "5550100"})
+		self.create("ToDo", {"description": "Call back"})
+		self.assertEqual(len(self.written), 3)
 
 
 class RunMethodGuards(unittest.TestCase):

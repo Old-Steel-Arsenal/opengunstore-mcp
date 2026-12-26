@@ -16,6 +16,7 @@ from ..safety import (
     check_fields_writable,
     check_method_call_writable,
     check_write_allowed,
+    price_changes,
     require_confirm,
     stop_if_listing,
     strip_passwords,
@@ -553,22 +554,26 @@ def register(mcp: Any) -> None:
         return out
 
     @mcp.tool()
-    def frappe_create_document(doctype: str, values: dict) -> Any:
+    def frappe_create_document(doctype: str, values: dict, confirm: bool = False) -> Any:
         """Create a document. Credential/password fields are stripped automatically.
         A few fields are refused outright rather than stripped — see
-        frappe_update_document."""
+        frappe_update_document. An Item Price needs confirm=true."""
         check_write_allowed(doctype)
         _check_docstatus(values)
         # BEFORE strip_passwords, always: afterwards the credential fields are
         # already gone and the refusal would quietly become a strip.
         check_fields_writable(doctype, values)
         clean, stripped = strip_passwords(doctype, values)
+        if doctype == "Item Price":
+            require_confirm(f"set the price of {clean.get('item_code')} to {clean.get('price_list_rate')} "
+                            f"in {clean.get('price_list')}", confirm)
         stop_if_listing(f"create draft {doctype}")
         return stripped_note(get_client().create_document(doctype, clean), stripped)
 
     @mcp.tool()
-    def frappe_update_document(doctype: str, name: str, values: dict) -> Any:
-        """Update fields on a document. Credential/password fields are stripped
+    def frappe_update_document(doctype: str, name: str, values: dict, confirm: bool = False) -> Any:
+        """Update fields on a document. A price on an Item, a Serial No or an Item Price
+        needs confirm=true. Credential/password fields are stripped
         automatically (set those in Desk). Some fields are refused outright and
         fail the whole call: on GunBroker Settings the environment switches
         (sandbox_mode, enabled, base_url_override), the credentials and the money
@@ -578,6 +583,9 @@ def register(mcp: Any) -> None:
         _check_docstatus(values)
         check_fields_writable(doctype, values)  # before strip_passwords
         clean, stripped = strip_passwords(doctype, values)
+        prices = price_changes(doctype, clean)
+        if prices:
+            require_confirm(f"change {', '.join(prices)} on {doctype} {name}", confirm)
         stop_if_listing(f"update {doctype} {name}")
         return stripped_note(get_client().update_document(doctype, name, clean), stripped)
 

@@ -12,8 +12,10 @@ the authority on exact signatures.
    acquisition and disposition book. Try new workflows against a dev site first.
 2. **The `confirm` mechanism.** An operation with consequences needs the user's yes. A
    client that can show the user a form (MCP elicitation, protocol 2026-07-28 or later)
-   gets one from the server ("Confirm on pos.example.com: dispose_order …"); the call goes
-   on only if the user ticks Confirm, and `confirm=true` does not skip it. With any other
+   gets one from the server ("Confirm on pos.example.com: dispose_order …"). It lists the
+   call's other arguments below that line, one each: amount, quantity, address, reason. A
+   text over 500 characters is cut and says so, and a credential shows as hidden. The call
+   goes on only if the user ticks Confirm, and `confirm=true` does not skip it. With any other
    client the call is refused until it is repeated with `confirm=true`, and the assistant
    should restate what it is about to do and get the user's agreement before repeating it.
    **Several writes, one yes:** `run_steps` takes a list of calls and shows the user all of

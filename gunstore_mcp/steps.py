@@ -45,6 +45,8 @@ MAX_STEPS = 30
 TIME_BUDGET = 100
 # The user must be able to read all of it: a longer list is refused, never cut.
 TEXT_MAX = 12000
+# One text argument on the form of a call on its own (an email body, a note).
+VALUE_MAX = 500
 
 # The connector surface each step is audited under; None on the local server, which
 # keeps no audit trail. Set by server.register_tools.
@@ -63,7 +65,7 @@ def _short(value: Any) -> str:
     return value if isinstance(value, str) else json.dumps(value, default=str, ensure_ascii=False)
 
 
-def _text(values: dict) -> str:
+def _text(values: dict, secret: str = "(credential, not sent)") -> str:
     """Everything in `values`, nothing left out: an emptied field is a change too. A
     credential is named as not sent, because strip_passwords drops it."""
     out = []
@@ -72,13 +74,13 @@ def _text(values: dict) -> str:
         out.append(f"{values.pop('qty')} x {values.pop('item_code')}")
     for key, value in values.items():
         if safety._CREDENTIAL_NAME.search(str(key)):
-            text = "(credential, not sent)"
+            text = secret
         elif value in (None, "", [], {}):
             text = "(empty)"
         elif isinstance(value, dict):
-            text = f"({_text(value)})"
+            text = f"({_text(value, secret)})"
         elif isinstance(value, list):
-            text = "; ".join(f"[{_text(v)}]" if isinstance(v, dict) else _short(v) for v in value)
+            text = "; ".join(f"[{_text(v, secret)}]" if isinstance(v, dict) else _short(v) for v in value)
         else:
             text = _short(value)
         out.append(f"{key}: {text}")
@@ -101,6 +103,15 @@ _ZERO_SHOWN = frozenset({"qty", "rate", "basic_rate", "valuation_rate", "cost", 
 _RECORD = {"record_payment": "Sales Invoice", "dispose_order": "Sales Invoice",
            "dispose_web_order": "Woo Online Order",
            "gb_dispose_order": "GunBroker Order", "gb_record_payment": "GunBroker Order"}
+
+
+# (tool, its action) where a blank amount takes the whole balance.
+_BLANK_IS_ALL = {("record_payment", None), ("charge_saved_card", None), ("send_payment_link", None),
+                 ("card_terminal_charge", "start"), ("pos_ticket", "tender"), ("pos_ticket", "start_card")}
+
+
+def _takes_all(tool: str, args: dict) -> bool:
+    return (tool, args.get("action")) in _BLANK_IS_ALL and args.get("amount") is None
 
 
 def _refuse_override(values: dict) -> None:
@@ -140,7 +151,7 @@ def _details(tool: str, args: dict, touched: dict[tuple, int], n: int) -> str:
         # The first argument is the record the action names; a payload is not.
         given = {k: v for k, v in args.items() if k != first or not isinstance(v, str)}
         record = (_RECORD.get(tool), args.get(first))
-        if tool == "record_payment" and args.get("amount") is None:
+        if _takes_all(tool, args):
             given["amount"] = "all that is outstanding"
     parts = [_text(given)] if given else []
     if record[0] and not _REF.search(record[1]):
@@ -150,6 +161,45 @@ def _details(tool: str, args: dict, touched: dict[tuple, int], n: int) -> str:
         parts.append(saved)
         touched[record] = n
     return "; ".join(p for p in parts if p)
+
+
+def _cut(value: Any) -> Any:
+    """`value` with JSON text read and every long text shortened, so no argument hides another."""
+    if isinstance(value, dict):
+        return {k: _cut(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_cut(v) for v in value]
+    if not isinstance(value, str):
+        return value
+    if value[:1] in ("{", "["):
+        try:
+            return _cut(json.loads(value))
+        except ValueError:
+            pass
+    return value if len(value) <= VALUE_MAX else _cut_at(value, VALUE_MAX)
+
+
+def _cut_at(text: str, size: int) -> str:
+    return f"{text[:size]}... (cut, {len(text)} characters in all)"
+
+
+def call_details(tool: str, args: dict, action: str) -> str:
+    """For the form of a call on its own: the arguments its action does not name, one a line,
+    so no value can pass for another argument. Arguments the tool does not have are left out:
+    they change nothing."""
+    known = inspect.signature(TOOLS[tool]).parameters if tool in TOOLS else args
+
+    def named(value: Any) -> bool:  # never a number: "SI-1 5" does not say what the 5 is
+        return isinstance(value, str) and re.search(r"[^\d.,\s]", value) is not None \
+            and re.search(rf"(?<!\S){re.escape(value)}(?!\S)", action) is not None
+
+    given = {k: _cut(v) for k, v in args.items()
+             if k in known and k != "confirm" and v is not None and not named(v)}
+    if _takes_all(tool, args):
+        given["amount"] = "all that is outstanding"
+    rows = sorted(given.items(), key=lambda kv: isinstance(kv[1], (dict, list)))
+    text = "\n".join(" ".join(_text({k: v}, secret="(hidden)").split()) for k, v in rows)
+    return text if len(text) <= TEXT_MAX else _cut_at(text, TEXT_MAX)
 
 
 def _checked(tool: str, args: dict) -> str:

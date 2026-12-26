@@ -574,8 +574,12 @@ def register(mcp: Any) -> None:
         """Re-run ATF EZ Check for every ATF FFL Record on file: suppliers, dealers and any
         other FFL looked up before. confirm=true.
 
-        Slow: one live lookup per record. The POS stops after 2 minutes and keeps the
-        records done so far; read ATF FFL Record before running it again."""
+        The POS runs it in the background and returns {queued, total}; queued is false
+        while an earlier run is still going. The counts and the records without an answer
+        reach the user's POS notifications (Notification Log) when it ends.
+
+        An older POS answers with the counts instead, and stops after 2 minutes with the
+        records done so far kept; read ATF FFL Record before running it again."""
         require_confirm("reverify_all_ffls", confirm)
         return get_client().call_method("ffl_integrations.atf.ez_check.re_verify_all")
 

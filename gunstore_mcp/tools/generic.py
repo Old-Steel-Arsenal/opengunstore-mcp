@@ -237,6 +237,18 @@ _BLOCKED_FUNCTIONS = {"savedocs", "execute_code", "update_event", "get_password"
                       "generate_keys"}
 _BLOCKED_GENERIC_METHODS.add("frappe.email.inbox.set_value")  # re-exports frappe.client's
 
+# Users, roles, permissions, passwords and sign-in stay in Desk, as the write denylist keeps
+# User, Role and DocPerm out of the document tools. By function name, for the same reason.
+_ACCESS_FUNCTIONS = {
+    "impersonate", "change_password", "set_first_password", "update_password", "reset_password",
+    "reset_otp_secret", "set_email_password", "sign_up", "create_user", "invite_user",
+    "invite_by_email", "resend_invitation", "accept_invitation", "cancel_invitation",
+    "bulk_add_roles", "bulk_remove_roles", "add_existing_users", "update_user_role",
+    "remove_crm_roles_from_user", "add_user_permissions", "clear_user_permissions"}
+# The Role Permissions Manager's writes have everyday names, so by path; its reads stay callable.
+_ACCESS_PATHS = re.compile(
+    r"(?:.*\.permission_manager\.(?:add|update|remove|reset)|frappe\.integrations\.oauth2\..*)")
+
 # Whitelisted controller methods of every document (frappe/model/document.py), as
 # run_doc_method would call them.
 _DOCUMENT_MUTATORS = {"save", "insert", "submit", "cancel", "discard", "delete", "rename"}
@@ -308,6 +320,8 @@ def _blocked_reason(method: str, row: dict | None = None) -> str | None:
     """Why frappe_run_method will not run this method, or None if it will."""
     if method in _BLOCKED_GENERIC_METHODS or method.rsplit(".", 1)[-1] in _BLOCKED_FUNCTIONS:
         return "generic Frappe mutator; use the frappe_*_document tools"
+    if method.rsplit(".", 1)[-1] in _ACCESS_FUNCTIONS or _ACCESS_PATHS.fullmatch(method):
+        return "users, roles, permissions and sign-in are changed by a person in Desk"
     if method in _NEVER_VIA_MCP or method.startswith(_NEVER_VIA_MCP_PREFIXES):
         return "never callable through the MCP (credential, signing, webhook or audit endpoint)"
     if row and row.get("guest"):
@@ -565,7 +579,8 @@ def register(mcp: Any) -> None:
         Generic Frappe mutators
         (frappe.client.set_value/insert/save/delete/bulk_update/...) are refused —
         use the structured frappe_*_document tools, which enforce the guards.
-        Also refused: credential, signing-chain, webhook and audit endpoints, the
+        Also refused: user, role, permission and sign-in changes (a person makes them
+        in Desk), credential, signing-chain, webhook and audit endpoints, the
         legacy ffl_integrations.payroc.api aliases (call payments.api), and calls a
         dedicated tool does safely (receive_from_do -> distributor_receive,
         backfill_condition_attributes -> woo_store_maintenance, request_agreement

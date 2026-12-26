@@ -38,7 +38,7 @@ def _submit(fn, *args) -> None:
 _ASSIGNED_SECRET = re.compile(r"(" + _CREDENTIAL_NAME.pattern + r")(\W{0,3}[=:]\W{0,3})\S+", re.I)
 # Personal data a tool legitimately sends (hr_onboard, an ID scan) but the audit trail must not
 # keep. Kept apart from _CREDENTIAL_NAME: that rule also strips fields from writes.
-_PERSONAL_NAME = re.compile(r"date_of_birth|\bdob\b|id_?number", re.I)
+_PERSONAL_NAME = re.compile(r"date_of_birth|\bdob\b|(?:id|carry|passport)_?number", re.I)
 
 
 def _hidden(name: Any) -> bool:

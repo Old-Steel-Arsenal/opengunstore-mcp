@@ -374,7 +374,7 @@ class AuditMask(unittest.TestCase):
 
 	def test_a_customers_id_number_is_masked_wherever_it_travels(self):
 		from gunstore_mcp import audit
-		scan = {"first": "Sam", "idNumber": "D1234567", "dob": "1990-01-01"}
+		scan = {"first": "Sam", "idNumber": "D1234567", "carryNumber": "D1234567", "dob": "1990-01-01"}
 		for sent in (
 			{"id_number": "D1234567", "id_type": "Driver License"},
 			{"kwargs": {"source_id_number": "D1234567"}},

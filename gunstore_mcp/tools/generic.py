@@ -230,10 +230,15 @@ _BLOCKED_GENERIC_METHODS = {
 
 # The same, by function name: Frappe runs a whitelisted function under any module that
 # imports it. savedocs saves, submits or cancels, by its `action`; update_event sets any two
-# fields of any document; get_password and generate_keys return a credential.
-_BLOCKED_FUNCTIONS = {"savedocs", "execute_code", "update_event", "get_password",
-                      "generate_keys"}
+# fields of any document.
+_BLOCKED_FUNCTIONS = {"savedocs", "execute_code", "update_event"}
 _BLOCKED_GENERIC_METHODS.add("frappe.email.inbox.set_value")  # re-exports frappe.client's
+
+# Methods that answer with a password or key; issuing one also ends the one in use.
+_SECRET_FUNCTIONS = {"get_password", "generate_keys", "get_backup_encryption_key",
+                     "issue_dealer_credentials", "issue_consignor_credentials"}
+_WITHHELD = ("(withheld: a secret never passes through the MCP. In Desk, Generate Keys on this "
+             "login's User page makes a new one)")
 
 # Methods that change who may do what, under any module; and Desk's permission pages, whose
 # reads stay open.
@@ -325,6 +330,10 @@ def _blocked_reason(method: str, row: dict | None = None) -> str | None:
     """Why frappe_run_method will not run this method, or None if it will."""
     if method in _BLOCKED_GENERIC_METHODS or method.rsplit(".", 1)[-1] in _BLOCKED_FUNCTIONS:
         return "generic Frappe mutator; use the frappe_*_document tools"
+    if method.rsplit(".", 1)[-1] in _SECRET_FUNCTIONS:
+        return ("it answers with a password or key, which never passes through the MCP. A person "
+                "does it in Desk: Generate Keys on the login's User page, or Dealer Onboarding "
+                "for a consignment dealer")
     if method.rsplit(".", 1)[-1] in _ACCESS_FUNCTIONS \
             or (method.startswith(_ACCESS_MODULES) and _needs_confirm(method)):
         return "roles and permissions are changed in Desk, by a person"
@@ -460,6 +469,15 @@ def _query_params(kwargs: dict) -> dict:
             return int(v)
         return json.dumps(v) if isinstance(v, (dict, list)) else v
     return {k: enc(v) for k, v in kwargs.items()}
+
+
+def _without_secrets(value: Any) -> Any:
+    """A method's answer without the API secret some hand out (onboard_dealer,
+    connect_consignor). One Frappe already masked stays as it is."""
+    if isinstance(value, dict):
+        return {k: _WITHHELD if k == "api_secret" and str(v or "").strip("*") else _without_secrets(v)
+                for k, v in value.items()}
+    return [_without_secrets(v) for v in value] if isinstance(value, list) else value
 
 
 def _check_docstatus(values: dict) -> None:
@@ -631,8 +649,8 @@ def register(mcp: Any) -> None:
             require_confirm(" -> ".join([f"run_method {method}", *inner]), confirm)
         stop_if_listing(f"run_method {method}")
         if _method_verb(client, method) == "GET":
-            return client.get_method(method, _query_params(kwargs or {}))
-        return client.call_method(method, kwargs)
+            return _without_secrets(client.get_method(method, _query_params(kwargs or {})))
+        return _without_secrets(client.call_method(method, kwargs))
 
     @mcp.tool()
     def run_steps(steps: list[dict], confirm: bool = False) -> Any:

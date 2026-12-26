@@ -274,5 +274,55 @@ class RolesAndPermissions(unittest.TestCase):
         self.assertTrue(self.client.call_method.called)
 
 
+class LoginSecrets(unittest.TestCase):
+    """A login's secret is never issued into the conversation, nor returned by a method."""
+
+    def setUp(self):
+        use_default_config(self)
+        mcp = FakeMCP()
+        generic.register(mcp)
+        self.run_method = mcp.tools["frappe_run_method"]
+        self.client = MagicMock()
+        p = patch.object(generic, "get_client", return_value=self.client)
+        p.start()
+        self.addCleanup(p.stop)
+        generic._VERB_CACHE.clear()
+        self.addCleanup(generic._VERB_CACHE.clear)
+
+    def answers(self, answer, http="POST"):
+        self.client.call_method.side_effect = lambda method, kwargs=None: (
+            [{"method": kwargs["method"], "http": [http]}] if method == generic._ACTION_CATALOG else answer)
+        self.client.get_method.side_effect = lambda method, params: answer
+
+    def test_nothing_that_issues_a_secret_runs(self):
+        for method in ("osa_consignment.api.dealer_onboarding.issue_dealer_credentials",
+                       "osa_consignment.api.consignment_in.issue_consignor_credentials",
+                       "frappe.core.doctype.user.user.generate_keys", "frappe.client.get_password",
+                       "frappe.utils.backups.get_backup_encryption_key"):
+            with self.subTest(method=method):
+                with self.assertRaises(WriteRefused) as e:
+                    self.run_method(method, {"customer": "C"}, confirm=True)
+                self.assertIn("Desk", str(e.exception))
+        self.assertEqual(self.client.mock_calls, [])
+
+    def test_a_secret_in_an_answer_is_withheld(self):
+        answer = {"ok": True, "credentials": {"api_key": "key1", "api_secret": "s3cret"},
+                  "rows": [{"user": "u", "api_secret": "s3cret"}]}
+        for http in ("POST", "GET"):
+            with self.subTest(http=http):
+                generic._VERB_CACHE.clear()
+                self.answers(answer, http)
+                out = self.run_method("osa_consignment.api.dealer_onboarding.onboard_dealer", {}, confirm=True)
+                self.assertNotIn("s3cret", str(out))
+                self.assertIn("withheld", out["credentials"]["api_secret"])
+                self.assertEqual((out["ok"], out["credentials"]["api_key"]), (True, "key1"))
+
+    def test_an_answer_without_one_is_unchanged(self):
+        for answer in ({"name": "U", "api_secret": "*****"}, {"api_secret": None}, ["a", 1], "text", None):
+            with self.subTest(answer=answer):
+                self.answers(answer)
+                self.assertEqual(self.run_method("frappe.client.get", {}), answer)
+
+
 if __name__ == "__main__":
     unittest.main()

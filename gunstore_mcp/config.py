@@ -13,6 +13,10 @@ from dotenv import load_dotenv
 DEFAULT_WRITE_DENYLIST = (
     "DocType", "Custom Field", "Property Setter", "Server Script",
     "Client Script", "Role", "DocPerm", "Custom DocPerm", "User",
+    # Every other record that decides what a login may do, or makes one.
+    "Role Profile", "Module Profile", "User Type", "User Permission", "Has Role",
+    "User Role Profile", "Custom Role", "Role Permission for Page and Report",
+    "User Invitation", "CRM Invitation", "OAuth Client",
 )
 
 

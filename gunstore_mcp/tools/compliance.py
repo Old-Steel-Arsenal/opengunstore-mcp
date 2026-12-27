@@ -30,7 +30,7 @@ from typing import Any, Literal
 
 from ..config import HTTP, get_transport
 from ..frappe_client import FrappeAPIError, get_client
-from ..safety import WriteRefused, require_confirm, require_reason
+from ..safety import WriteRefused, refuse_stray, require_confirm, require_reason
 
 _P4473 = "ffl_integrations.fastbound.pos_4473."
 _REC4473 = "ffl_integrations.fastbound.pos_4473_recovery."
@@ -74,11 +74,7 @@ _CARDS = {
 
 
 def _only(action: str, allowed: tuple[str, ...], **given: Any) -> None:
-    """Refuse an argument that does not belong to `action` — a silently dropped
-    reason or ref would hide a mistake (same rule as cash_drawer_record_entry)."""
-    extra = sorted(k for k, v in given.items() if v is not None and k not in allowed)
-    if extra:
-        raise ValueError(f"{extra} do not apply to action '{action}' (it takes {list(allowed) or 'none'}).")
+    refuse_stray(f"action '{action}' (it takes {list(allowed) or 'none'})", allowed, given)
 
 
 def _need(action: str, **given: Any) -> None:

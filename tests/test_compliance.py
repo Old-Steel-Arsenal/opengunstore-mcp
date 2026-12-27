@@ -299,7 +299,8 @@ class LicencesAndCorrections(Base):
         t = self.tool("correct_firearm")
         t("SN1", "cost", " typo ", new_cost=300.5, payout_was_different=True, confirm=True)
         t("SN1", "cost", "typo", new_cost=300, confirm=True)
-        t("SN1", "serial_number", "misread", new_serial=" SN-1 ", confirm=True)
+        # False is a default filled in, not an argument for the other action.
+        t("SN1", "serial_number", "misread", new_serial=" SN-1 ", payout_was_different=False, confirm=True)
         self.assertEqual([c[1:3] for c in self.client.calls], [
             ("ffl_core.api.cost_correction.correct_serial_cost",
              {"serial": "SN1", "new_cost": 300.5, "reason": "typo", "payout_was_different": 1}),
@@ -318,7 +319,7 @@ class LicencesAndCorrections(Base):
             ("cost", " ", {"new_cost": 10}),
             ("serial_number", "r", {}),
             ("serial_number", "r", {"new_serial": "X", "new_cost": 5}),
-            ("serial_number", "r", {"new_serial": "X", "payout_was_different": False}),
+            ("serial_number", "r", {"new_serial": "X", "payout_was_different": True}),
         ]
         for action, reason, kw in bad:
             with self.subTest(action=action, kw=kw), self.assertRaises(ValueError):

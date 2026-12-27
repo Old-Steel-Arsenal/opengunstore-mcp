@@ -26,7 +26,8 @@ import re
 from typing import Any, Literal
 
 from ..frappe_client import get_client
-from ..safety import check_fields_writable, require_confirm, require_reason
+from ..safety import (check_fields_writable, is_given, refuse_stray, require_confirm,
+                      require_reason)
 
 _GS = "ffl_core.gunsmith."
 _MB = "ffl_core.membership."
@@ -104,22 +105,6 @@ _MB_METHOD = {
     "cancel": "cancel_membership",
     "drop": "discard_membership",
 }
-
-
-def _given(value) -> bool:
-    """An argument counts as passed unless it is None, blank or False (a default)."""
-    if value is None or value is False:
-        return False
-    if isinstance(value, str):
-        return bool(value.strip())
-    return True
-
-
-def _refuse_stray(what: str, allowed, given: dict) -> None:
-    stray = sorted(k for k, v in given.items() if _given(v) and k not in allowed)
-    if stray:
-        raise ValueError(f"{stray} do not apply to {what} — refusing rather than dropping them "
-                         "silently.")
 
 
 def _choice(name: str, value: str | None, options) -> str:
@@ -298,7 +283,7 @@ def register(mcp: Any) -> None:
         submit) or at the register. Arguments that do not belong to the action are refused.
         Requires confirm=true."""
         action = _choice("action", action, _JOB_ARGS)
-        _refuse_stray(f"action={action}", _JOB_ARGS[action], {
+        refuse_stray(f"action={action}", _JOB_ARGS[action], {
             "work_performed": work_performed, "lines": lines, "via": via, "amount": amount,
             "reason": reason, "id_type": id_type, "id_number": id_number})
         clean = _clean_lines(lines) if lines is not None else None
@@ -319,11 +304,11 @@ def register(mcp: Any) -> None:
         if action in _JOB_METHOD:
             return client.call_method(_GS + _JOB_METHOD[action], kwargs)
 
-        if action == "pickup" and clean is None and not _given(work_performed):
+        if action == "pickup" and clean is None and not is_given(work_performed):
             return client.call_method(_GS + "open_pickup", kwargs)
 
         # ready (with or without new charges) and pickup with charges both need the job.
-        if action == "ready" and clean is None and not _given(work_performed):
+        if action == "ready" and clean is None and not is_given(work_performed):
             return client.call_method(_GS + "mark_ready", kwargs)
         doc = client.get_document(_WO, work_order) or {}
         if clean is None:
@@ -348,7 +333,7 @@ def register(mcp: Any) -> None:
             raise ValueError(f"a register ticket for this job is open ({', '.join(open_)}); "
                              "complete or delete it before changing the charges.")
         values: dict[str, Any] = {}
-        if _given(work_performed):
+        if is_given(work_performed):
             values["work_performed"] = performed
         if lines is not None:
             values["lines"] = clean
@@ -388,7 +373,7 @@ def register(mcp: Any) -> None:
 
         Arguments that do not belong to the view are refused."""
         view = _choice("view", view, _VIEW_ARGS)
-        _refuse_stray(f"view={view}", _VIEW_ARGS[view], {
+        refuse_stray(f"view={view}", _VIEW_ARGS[view], {
             "customer": customer, "plan": plan, "status": status, "search": search,
             "start": start or None})
         client = get_client()
@@ -444,8 +429,8 @@ def register(mcp: Any) -> None:
         # auto_renew=False is a real answer, not "not passed".
         present = {k: (True if k == "auto_renew" and v is not None else v)
                    for k, v in given.items()}
-        _refuse_stray(f"action={action}", _MB_ARGS[action], present)
-        missing = [k for k in _MB_REQUIRED[action] if not _given(present[k])]
+        refuse_stray(f"action={action}", _MB_ARGS[action], present)
+        missing = [k for k in _MB_REQUIRED[action] if not is_given(present[k])]
         if missing:
             raise ValueError(f"action={action} needs {', '.join(missing)}.")
         require_confirm(f"membership_action {action} {membership or customer}", confirm)

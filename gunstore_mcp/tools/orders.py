@@ -33,7 +33,7 @@ import time
 from typing import Any, Literal
 
 from ..frappe_client import get_client
-from ..safety import WriteRefused, require_confirm, require_reason
+from ..safety import WriteRefused, is_given, require_confirm, require_reason
 
 _MO = "ffl_core.api.manual_order."
 _PAY = "ffl_integrations.payments.api."
@@ -271,7 +271,7 @@ def _poll(fn, wait_seconds: int) -> Any:
 def _only(action: str, given: dict, allowed: tuple = (), required: tuple = ()) -> None:
     """Refuse an argument that does not belong to ``action`` (it would be silently ignored),
     and a missing one it needs."""
-    extra = sorted(k for k, v in given.items() if v not in (None, False, 0, "") and k not in allowed)
+    extra = sorted(k for k, v in given.items() if is_given(v) and k not in allowed)
     if extra:
         raise ValueError(f"{extra} do(es) not apply to action={action!r}; it takes {list(allowed)}.")
     missing = [k for k in required if given.get(k) in (None, "")]
@@ -477,7 +477,8 @@ def register(mcp: Any) -> None:
     @mcp.tool()
     def update_order(
         sales_invoice: str, changes: dict, refund_mode: str | None = None,
-        refund_reference: str | None = None, confirm: bool = False,
+        refund_reference: str | None = None, refunded_on: str | None = None,
+        confirm: bool = False,
     ) -> Any:
         """Edit a pending counter order (price, swap a gun, ship-to, add or drop a line, buyer).
         The tool reads the order's current form from the POS (preview_order(sales_invoice=...)
@@ -495,7 +496,8 @@ def register(mcp: Any) -> None:
 
         The POS cancels the invoice and rebuilds it in one transaction (all or nothing).
         Money follows the order; when the total drops below what was paid it refunds the
-        difference by refund_mode (refund_reference needed for Zelle, ACH or Check/Money Order),
+        difference by refund_mode (refund_reference needed for Zelle, ACH or Check/Money Order;
+        refunded_on, YYYY-MM-DD, when the money went back before today),
         and a changed customer is refunded in full. Returns the POS result {sales_invoice (the
         NEW invoice), replaced, grand_total, refunded_amount, outstanding, ...} plus
         changed_keys. confirm=true."""
@@ -521,9 +523,11 @@ def register(mcp: Any) -> None:
         if "items" in overlay:
             _ensure_items(client, overlay["items"])
         payload.update(overlay)
-        res = client.call_method(_MO + "update_order", {
-            "sales_invoice": sales_invoice, "payload": payload,
-            "refund_mode": refund_mode, "refund_reference": refund_reference})
+        args = {"sales_invoice": sales_invoice, "payload": payload,
+                "refund_mode": refund_mode, "refund_reference": refund_reference}
+        if refunded_on:
+            args["refunded_on"] = refunded_on
+        res = client.call_method(_MO + "update_order", args)
         keys = sorted(changes)
         return {**res, "changed_keys": keys} if isinstance(res, dict) \
             else {"result": res, "changed_keys": keys}
@@ -653,7 +657,7 @@ def register(mcp: Any) -> None:
         given = {"invoice_name": invoice_name, "customer": customer, "items": items,
                  "mode_of_payment": mode_of_payment, "amount": amount, "reference": reference,
                  "terminal": terminal, "save_card": save_card, "instruction_id": instruction_id,
-                 "wait_seconds": wait_seconds, "reason": reason}
+                 "wait_seconds": wait_seconds or None, "reason": reason}
         spec = {
             "open": (("customer", "items"), ("customer", "items")),
             "tender": (("invoice_name", "mode_of_payment", "amount", "reference"),
@@ -810,7 +814,7 @@ def register(mcp: Any) -> None:
         instruction_id blank = the invoice's one waiting charge (refused when there is not
         exactly one). confirm=true for start and cancel."""
         given = {"amount": amount, "terminal": terminal, "save_card": save_card,
-                 "instruction_id": instruction_id, "wait_seconds": wait_seconds}
+                 "instruction_id": instruction_id, "wait_seconds": wait_seconds or None}
         spec = {"start": ("amount", "terminal", "save_card"),
                 "poll": ("instruction_id", "wait_seconds"),
                 "cancel": ("instruction_id",)}

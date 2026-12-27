@@ -165,5 +165,20 @@ class NeverWrites(unittest.TestCase):
 		check_fields_writable("WooCommerce Settings", {"enabled": 0, "sandbox_mode": 1})
 
 
+class StrayArguments(unittest.TestCase):
+	"""One rule for every tool with an `action`: a default filled in is not an argument, a zero is."""
+
+	def test_what_counts_as_given(self):
+		for value in (None, False, "", "  "):
+			self.assertFalse(safety.is_given(value), msg=repr(value))
+		for value in (True, 0, 0.0, "x", [], ["x"]):
+			self.assertTrue(safety.is_given(value), msg=repr(value))
+
+	def test_a_stray_one_is_refused_by_name(self):
+		safety.refuse_stray("action=void", ("reason",), {"reason": "x", "note": " ", "minor": False})
+		with self.assertRaisesRegex(ValueError, r"\['amount', 'note'\] do not apply to action=void"):
+			safety.refuse_stray("action=void", ("reason",), {"note": "n", "amount": 0})
+
+
 if __name__ == "__main__":
 	unittest.main()

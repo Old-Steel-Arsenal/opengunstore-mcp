@@ -8,8 +8,8 @@ from typing import Any, Literal
 
 from ..config import HTTP, _load_env, get_transport
 from ..frappe_client import FrappeAPIError, get_client
-from ..safety import (check_fields_writable, require_confirm, require_reason,
-                      strip_passwords, stripped_note)
+from ..safety import (WriteRefused, check_fields_writable, refuse_stray, require_confirm,
+                      require_reason, strip_passwords, stripped_note)
 
 _SETTINGS = {
     "ffl": "FFL Settings",
@@ -120,6 +120,9 @@ def register(mcp: Any) -> None:
         """Update an integration's Settings. which: ffl | fastbound | rsr | payroc |
         woocommerce | shipstation | gunbroker |
         sports_south, lipseys, data_service. Credential/password fields are stripped — set those in Desk.
+
+        The sandbox switch and the address or host an integration connects to are
+        refused on every one of them: a person changes those in Desk.
         On gunbroker the environment, credential and money fields are refused
         outright (enabled, sandbox_mode, base_url_override, dev_key,
         sandbox_dev_key, username, password, end_strategy, check_deposit_account,
@@ -148,7 +151,10 @@ def register(mcp: Any) -> None:
         Per-serial firearms push every Active Serial No individually; non-firearm
         and uniform-price firearms push a single item-level product. For ONE gun
         use woo_push_serial instead. site: retail (the only store). Consequential
-        — confirm=true."""
+        — confirm=true.
+
+        Slow with many guns (up to 2 minutes). After a timeout, read woo_synced_at on the
+        Serial Nos before pushing again: some went through."""
         require_confirm(f"woo_push_item {item_code} ({site})", confirm)
         return get_client().call_method(
             "ffl_woo_sync.woocommerce.client_api.push_item_now",
@@ -169,7 +175,10 @@ def register(mcp: Any) -> None:
     def woo_reconcile(item_code: str, site: Literal["retail"] = "retail", confirm: bool = False) -> Any:
         """Push the item-level product AND all Active Serial Nos for an Item in
         one call. Suitable for the initial listing of a per-serial firearm where
-        everything needs to go live at once. site: retail (the only store). confirm=true."""
+        everything needs to go live at once. site: retail (the only store). confirm=true.
+
+        Slow with many guns (up to 2 minutes). After a timeout, read woo_synced_at on the
+        Serial Nos before running it again: some went through."""
         require_confirm(f"woo_reconcile {item_code} ({site})", confirm)
         return get_client().call_method(
             "ffl_woo_sync.woocommerce.client_api.reconcile_now",
@@ -474,6 +483,8 @@ def register(mcp: Any) -> None:
         items:[{item_code, qty, rate, serials:[...], manufacturer, model_name,
         caliber, firearm_type, importer, sell_price, service_need,
         no_serial_qty, no_serial_confirmed, confirmed_serials}], ...}.
+        posting_date (YYYY-MM-DD) when the goods came in before today: it dates the
+        receipt, the stock and the A&D book entry.
         A purchase PAID to a private seller (acquisition_source "Individual",
         acquisition_type blank / "Purchase" / "Individual", lines costing
         anything; gunstore-pos #705 on) must also say how the seller was paid:
@@ -562,8 +573,15 @@ def register(mcp: Any) -> None:
 
     @mcp.tool()
     def reverify_all_ffls(confirm: bool = False) -> Any:
-        """Re-run ATF EZ Check for EVERY FFL supplier on file (batch re-verification).
-        confirm=true."""
+        """Re-run ATF EZ Check for every ATF FFL Record on file: suppliers, dealers and any
+        other FFL looked up before. confirm=true.
+
+        The POS runs it in the background and returns {queued, total}; queued is false
+        while an earlier run is still going. The counts and the records without an answer
+        reach the user's POS notifications (Notification Log) when it ends.
+
+        An older POS answers with the counts instead, and stops after 2 minutes with the
+        records done so far kept; read ATF FFL Record before running it again."""
         require_confirm("reverify_all_ffls", confirm)
         return get_client().call_method("ffl_integrations.atf.ez_check.re_verify_all")
 
@@ -585,11 +603,20 @@ def register(mcp: Any) -> None:
         item_codes: list[str] | str | None = None, confirm: bool = False
     ) -> Any:
         """Backfill manufacturer / model / caliber / etc. on existing Items from the
-        RSR catalog (fills only empty fields, never overwrites). item_codes omitted =
-        all RSR-linked items. confirm=true."""
+        RSR catalog (fills only empty fields, never overwrites). item_codes: the Items to
+        fill, required. confirm=true.
+
+        One remote lookup per Item, saved together at the end: send a long list in
+        batches. After a timeout, send smaller batches; filling an Item twice does no harm."""
+        if isinstance(item_codes, str):
+            item_codes = item_codes.split(",")
+        codes = [c.strip() for c in item_codes or [] if c.strip()]
+        if not codes:
+            raise WriteRefused("Refused: give item_codes, the Items to fill. The whole catalog does "
+                               "not fit in one request.")
         require_confirm("backfill_from_rsr", confirm)
         return get_client().call_method(
-            "ffl_integrations.rsr.promote.backfill_from_rsr", {"item_codes": item_codes}
+            "ffl_integrations.rsr.promote.backfill_from_rsr", {"item_codes": codes}
         )
 
     # ---- E. order / fulfillment queue (the Pending Order page's actions) ------
@@ -628,15 +655,22 @@ def register(mcp: Any) -> None:
         )
 
     @mcp.tool()
-    def dispose_web_order(woo_online_order: str, confirm: bool = False) -> Any:
+    def dispose_web_order(woo_online_order: str, refund_checked: bool = False,
+                          confirm: bool = False) -> Any:
         """Dispose the firearms on a paid Woo Online Order (web row). No ShipStation
         push here — the store's own WooCommerce plugin ships web orders. Idempotent
-        per {serial, order}. confirm=true."""
-        require_confirm(f"dispose_web_order {woo_online_order}", confirm)
+        per {serial, order}. confirm=true.
+
+        refund_checked: the POS refuses an order with a refund that names no item
+        (refund_unmatched in pending_web_orders). Pass true only when the user says they
+        looked at that refund on WooCommerce and every gun on the order still ships."""
+        action, args = f"dispose_web_order {woo_online_order}", {"woo_online_order": woo_online_order}
+        if refund_checked:
+            action += " (a person checked its refund: every gun on it still ships)"
+            args["refund_checked"] = 1
+        require_confirm(action, confirm)
         return get_client().call_method(
-            "ffl_woo_sync.woocommerce.fulfillment.dispose_web_order",
-            {"woo_online_order": woo_online_order},
-        )
+            "ffl_woo_sync.woocommerce.fulfillment.dispose_web_order", args)
 
     @mcp.tool()
     def record_payment(
@@ -993,7 +1027,8 @@ def register(mcp: Any) -> None:
     @mcp.tool()
     def cancel_order(
         sales_invoice: str, reason: str, refund_mode: str | None = None,
-        refund_reference: str | None = None, confirm: bool = False,
+        refund_reference: str | None = None, refunded_on: str | None = None,
+        confirm: bool = False,
     ) -> Any:
         """Cancel a submitted counter/dealer transfer order — the Pending Order
         page's Cancel Order action. Cascades safely: cancels the invoice (its
@@ -1003,14 +1038,17 @@ def register(mcp: Any) -> None:
         (refund_mode/refund_reference when a refund is due: refund_mode is one of
         record_payment's modes; Zelle, ACH and Check/Money Order need
         refund_reference). reason is required
-        and recorded. confirm=true."""
+        and recorded. confirm=true.
+
+        refunded_on: the day the money went back (YYYY-MM-DD, from the sale to today)
+        when that was not today; it dates the refund entry."""
         require_confirm(f"cancel_order {sales_invoice}", confirm)
         reason = require_reason(f"cancel_order {sales_invoice}", reason)
-        return get_client().call_method(
-            "ffl_core.api.manual_order.cancel_order",
-            {"sales_invoice": sales_invoice, "reason": reason,
-             "refund_mode": refund_mode, "refund_reference": refund_reference},
-        )
+        args = {"sales_invoice": sales_invoice, "reason": reason,
+                "refund_mode": refund_mode, "refund_reference": refund_reference}
+        if refunded_on:
+            args["refunded_on"] = refunded_on
+        return get_client().call_method("ffl_core.api.manual_order.cancel_order", args)
 
     # ---- I. file upload ----------------------------------------------------------
 
@@ -1092,6 +1130,7 @@ _GB_ORDER_METHODS: dict[str, str] = {
     "push_shipment": _GB + "fulfillment.push_gb_shipment",
     "push_tracking": _GB + "fulfillment.push_tracking_now",
     "retry_invoice": _GB + "revenue.create_gb_invoice_now",
+    "pickup": _GB + "pickup.pickup_gb_order",
 }
 
 _GB_PAYMENT_MODES = ("GunBroker Check", "GunBroker Card")
@@ -1245,13 +1284,8 @@ def register_channels(mcp: Any) -> None:
 
         Arguments that do not belong to the action are refused."""
         key = _pick(_STORE_SWEEP_ARGS, action, "action")
-        given = {"serials": serials, "item_codes": item_codes, "under": under,
-                 "batch_size": batch_size}
-        stray = sorted(k for k, v in given.items()
-                       if v is not None and k not in _STORE_SWEEP_ARGS[key])
-        if stray:
-            raise ValueError(f"{stray} do not apply to {key} — refusing rather than "
-                             "dropping them silently.")
+        refuse_stray(key, _STORE_SWEEP_ARGS[key], {
+            "serials": serials, "item_codes": item_codes, "under": under, "batch_size": batch_size})
         if key == "backfill_attributes" and apply and not (serials or item_codes):
             raise ValueError("backfill_attributes with apply=true needs serials or "
                              "item_codes: a whole-store push is synchronous and would "
@@ -1365,7 +1399,7 @@ def register_channels(mcp: Any) -> None:
         gunbroker_order: str,
         action: Literal["assign_unit", "unassign_unit", "mark_unit_refunded",
                         "undo_unit_refunded", "push_shipment", "push_tracking",
-                        "retry_invoice"],
+                        "retry_invoice", "pickup"],
         row_name: str | None = None, serial_no: str | None = None,
         confirm: bool = False,
     ) -> Any:
@@ -1389,6 +1423,10 @@ def register_channels(mcp: Any) -> None:
           (after Dispose). {ok: false, reason} when there is no live label yet.
         * retry_invoice — retry the revenue booking of a disposed order whose
           invoice failed, stopped in Draft, or posted without its receipt.
+        * pickup — the buyer named THIS store as the dealer (store_pickup on the
+          card): opens the $0 counter ticket the 4473 runs on (pos_invoice), or
+          returns the open one. The money stays on the GunBroker invoice, posted when
+          the ticket is submitted. Such an order cannot be disposed or shipped.
 
         Check banned_customer on the single-order card first. Counter roles."""
         key = _pick(_GB_ORDER_METHODS, action, "action")

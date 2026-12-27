@@ -8,7 +8,8 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 
-from gunstore_mcp.tools import reports
+from gunstore_mcp.frappe_client import FrappeAPIError
+from gunstore_mcp.tools import reports, shopfloor
 
 
 class FakeClient:
@@ -188,7 +189,18 @@ class ReportTools(unittest.TestCase):
 				{"account_head": ""},                          # blank dropped
 				{"account_head": "Sales Tax Payable - OSA"},   # dupe dropped
 			]}
-		self.client.canned[("list", "GL Entry")] = gl_rows
+		self.client.canned[("list", "GL Entry")] = lambda kw: self._gl(gl_rows, kw)
+
+	@staticmethod
+	def _gl(rows, kw):
+		"""The list as the POS answers it: by date, and one row of sums (null for none) for SUM fields."""
+		tests = {"<": str.__lt__, "<=": str.__le__, ">": str.__gt__, ">=": str.__ge__}
+		for field, op, value in kw["filters"]:
+			if field == "posting_date":
+				rows = [r for r in rows if tests[op](r["posting_date"], value)]
+		if isinstance(kw["fields"][0], dict):
+			return [{f["as"]: sum(r[f["SUM"]] for r in rows) if rows else None for f in kw["fields"]}]
+		return rows
 
 	def test_tax_liability_rollforward_and_identity(self):
 		self._prime_tax([
@@ -243,6 +255,23 @@ class ReportTools(unittest.TestCase):
 		self.assertEqual(out["collected"]["sales_invoices"], 0.30)  # not 0.30000000000000004
 		self.assertEqual(out["closing_balance"], 0.30)
 
+	def test_tax_liability_downloads_only_the_period(self):
+		old = [{"posting_date": f"{year}-06-15", "voucher_type": "Sales Invoice", "voucher_no": "SI-0",
+			"debit": 0.1, "credit": 100.1} for year in range(2016, 2026) for _ in range(20)]
+		answered = []
+		self._prime_tax(old + [{"posting_date": "2026-07-01", "voucher_type": "Sales Invoice",
+			"voucher_no": "SI-1", "debit": 0, "credit": 8.25}])
+		gl = self.client.canned[("list", "GL Entry")]
+		self.client.canned[("list", "GL Entry")] = lambda kw: answered.append(gl(kw)) or answered[-1]
+		out = self.tools["tax_liability"]("2026-07-01", "2026-07-31")
+		self.assertEqual((out["opening_balance"], out["closing_balance"]), (20000.00, 20008.25))
+		self.assertLessEqual(sum(len(rows) for rows in answered), 2)
+		for _, doctype, kw in self.client.calls:
+			if doctype == "GL Entry":
+				self.assertIn(["is_cancelled", "=", 0], kw["filters"])
+				self.assertIn(["company", "=", "Old Steel Arsenal"], kw["filters"])
+				self.assertIn(["account", "in", ["Sales Tax Payable - OSA"]], kw["filters"])
+
 	def test_tax_liability_no_default_template_fails_closed(self):
 		self.client.canned[("list", "Sales Taxes and Charges Template")] = []
 		with self.assertRaises(ValueError):
@@ -276,6 +305,67 @@ class ReportTools(unittest.TestCase):
 	def test_ar_ap_bad_kind_rejected(self):
 		with self.assertRaises(ValueError):
 			self.tools["ar_ap_summary"]("inventory", "2026-07-31")
+
+
+class CompanyForALoginThatIsNotAManager(unittest.TestCase):
+	"""Only a System Manager may read Global Defaults; the accountant and the clerks may
+	list Company."""
+
+	class Client(FakeClient):
+		companies = [{"name": "Store Inc"}]
+		status = 403
+
+		def get_document(self, doctype, name):
+			if doctype == "Global Defaults":
+				raise FrappeAPIError(self.status, "PermissionError", ["No permission for Global Defaults"])
+			return super().get_document(doctype, name)
+
+		def list_documents(self, doctype, **kw):
+			super().list_documents(doctype, **kw)
+			return self.companies if doctype == "Company" else []
+
+		def company(self):
+			call = self.calls[-1]
+			return next((f[2] for f in call[2]["filters"] if f[0] == "company"), None) \
+				if call[0] == "list_documents" else call[2]["company"]
+
+	CALLS = {
+		"financial_statement": ("pnl", "2026-01-01", "2026-01-31"),
+		"ar_ap_summary": ("ar", "2026-01-31"),
+		"cash_drawer_closes": (),
+		"cash_drawer_entries": (),
+		"cash_drawer_log": (),
+		"cash_drawer_weekly": ("2026-01-01", "2026-01-07"),
+	}
+
+	def setUp(self):
+		mcp = FakeMCP()
+		reports.register(mcp)
+		shopfloor.register(mcp)
+		self.tools = mcp.tools
+		self.client = self.Client()
+		for mod in (reports, shopfloor):
+			p = patch.object(mod, "get_client", return_value=self.client)
+			p.start()
+			self.addCleanup(p.stop)
+
+	def test_the_only_company_is_used(self):
+		for tool, args in self.CALLS.items():
+			with self.subTest(tool=tool):
+				self.tools[tool](*args)
+				self.assertEqual(self.client.company(), "Store Inc")
+
+	def test_with_several_companies_the_caller_has_to_say_which(self):
+		self.client.companies = [{"name": "Store Inc"}, {"name": "Other LLC"}]
+		with self.assertRaisesRegex(ValueError, "Store Inc, Other LLC"):
+			self.tools["cash_drawer_closes"]()
+		self.tools["cash_drawer_closes"]("Other LLC")
+		self.assertEqual(self.client.company(), "Other LLC")
+
+	def test_another_failure_is_not_hidden(self):
+		self.client.status = 500
+		with self.assertRaises(FrappeAPIError):
+			self.tools["cash_drawer_closes"]()
 
 
 if __name__ == "__main__":

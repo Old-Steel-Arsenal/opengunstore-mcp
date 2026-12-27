@@ -118,6 +118,13 @@ class RunMethodVerb(unittest.TestCase):
 		c = self._with(self.Client(http=None))
 		self.assertEqual(self.run("app.mod.get_board"), {"via": "POST"})
 
+	def test_a_caller_the_method_is_hidden_from_decides_nothing_for_the_next(self):
+		# The catalog lists a method only to a user who may run it.
+		self._with(self.Client(http=None))
+		self.assertEqual(self.run("app.mod.get_board"), {"via": "POST"})
+		self._with(self.Client(http=["GET"]))
+		self.assertEqual(self.run("app.mod.get_board"), {"via": "GET"})
+
 
 class ListPosActions(unittest.TestCase):
 	def setUp(self):

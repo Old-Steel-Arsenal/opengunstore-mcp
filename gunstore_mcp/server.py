@@ -140,7 +140,7 @@ class GunstoreMCP(MCPServer):
         except UnexpectedToolError as exc:
             cause = exc.__cause__ or exc
             if isinstance(cause, safety.ConfirmationNeeded):
-                return self._ask(name, [*confirmed, cause.action])
+                return self._ask(name, [*confirmed, cause.action], arguments or {})
             # The type and stack only, never the message: it can name customers,
             # serials and amounts.
             stack = "" if _routine(cause) else "\n" + "".join(traceback.format_tb(cause.__traceback__))
@@ -151,9 +151,16 @@ class GunstoreMCP(MCPServer):
             safety.asking_user.reset(tokens[0])
 
     @staticmethod
-    def _ask(name: str, actions: list[str]) -> InputRequiredResult:
+    def _ask(name: str, actions: list[str], arguments: dict) -> InputRequiredResult:
+        action, details = actions[-1], ""
+        if name != "run_steps":  # its action is the whole list already
+            # Shown here only: the action itself is the round's key and goes to the audit log.
+            details = steps.call_details(name, arguments, action)
+            action = " ".join(action.split())
         store = store_host()
-        message = f"Confirm on {store}: {actions[-1]}" if store else f"Confirm: {actions[-1]}"
+        message = f"Confirm on {store}: {action}" if store else f"Confirm: {action}"
+        if details:
+            message += f"\n{details}"
         return InputRequiredResult(
             input_requests={CONFIRM_KEY: ElicitRequest(params=ElicitRequestFormParams(
                 message=message, requested_schema=_CONFIRM_SCHEMA))},

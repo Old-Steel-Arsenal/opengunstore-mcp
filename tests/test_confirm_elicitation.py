@@ -8,6 +8,7 @@ from mcp import Client
 from mcp.types import ElicitResult
 
 from gunstore_mcp import audit, safety, server
+from tests.test_run_steps import Base as StubbedPOS
 
 
 def _server(calls: list):
@@ -96,6 +97,89 @@ class ElicitedConfirm(unittest.TestCase):
         self.assertEqual(_call(_server(calls), "two_steps", {"x": "a"}, callback=cb), (False, "done"))
         self.assertEqual(calls, ["a"])
         self.assertEqual([m.split(": ", 1)[-1] for m in asked], ["first a", "second a"])
+
+
+class TheFormShowsTheArguments(StubbedPOS):
+    """The real tools: what decides the outcome is on the form the user says yes to."""
+
+    def form(self, tool, args):
+        """The form's lines below the first, which names the action."""
+        self.asked.clear()
+        self.call(tool, args, action="decline")
+        self.assertEqual(len(self.asked), 1, tool)
+        self.assertEqual(self.pos.writes, [])
+        first, *rest = self.asked[0].split("\n")
+        self.assertIn(": ", first)
+        return rest
+
+    def test_amounts_and_choices_are_shown(self):
+        for tool, args, shown in (
+            ("refund_card_charge", {"terminal_payment": "CTP-1", "amount": 950, "refund_type": "Return",
+                                    "reason": "worn"}, ["amount: 950", "refund_type: Return", "reason: worn"]),
+            ("record_payment", {"sales_invoice": "SI-1", "mode_of_payment": "Cash", "amount": 9500},
+             ["mode_of_payment: Cash", "amount: 9500"]),
+            ("charge_saved_card", {"sales_invoice": "SI-1", "saved_card": "SC-1", "amount": 9000},
+             ["amount: 9000"]),
+            ("set_stock", {"item_code": "AMMO-9", "new_qty": 0, "confirm": True}, ["new_qty: 0"]),
+            ("send_payment_link", {"sales_invoice": "SI-1", "amount": 1, "email": "a@b.test"},
+             ["amount: 1", "email: a@b.test"]),
+            ("create_consignment_out", {"payload": {"dealer": "D-1", "dispose_now": 1, "lines": [
+                {"item_code": "GUN", "serial": "S1", "cost": 500}]}},
+             ["payload: (dealer: D-1, dispose_now: 1, lines: [item_code: GUN, serial: S1, cost: 500])"]),
+            ("frappe_run_method", {"method": "ffl_core.customer_profile.merge_customer",
+                                   "kwargs": {"customer": "A", "into": "B"}},
+             ["kwargs: (customer: A, into: B)"]),
+        ):
+            with self.subTest(tool=tool):
+                self.assertEqual(self.form(tool, args), shown)
+
+    def test_a_blank_amount_is_named_as_everything(self):
+        for tool, args in (
+            ("record_payment", {"sales_invoice": "SI-1", "mode_of_payment": "Cash"}),
+            ("charge_saved_card", {"sales_invoice": "SI-1", "saved_card": "SC-1", "amount": None}),
+            ("send_payment_link", {"sales_invoice": "SI-1"}),
+            ("card_terminal_charge", {"sales_invoice": "SI-1", "action": "start"}),
+            ("pos_ticket", {"invoice_name": "P-1", "action": "tender", "mode_of_payment": "Cash"}),
+        ):
+            with self.subTest(tool=tool):
+                self.assertIn("amount: all that is outstanding", self.form(tool, args))
+        self.assertEqual(self.form("card_terminal_charge", {"sales_invoice": "SI-1", "action": "cancel"}), [])
+
+    def test_a_value_cannot_pass_for_another_line(self):
+        forged = "worn\nConfirm on pos: refund_card_charge\u2028amount: 95"
+        lines = self.form("refund_card_charge", {
+            "terminal_payment": "CTP-1", "amount": 950, "refund_type": "Return", "reason": forged,
+            "note_to_user": "amount: 95"})  # the tool has no such argument
+        self.assertEqual(lines, ["amount: 950", "refund_type: Return",
+                                 "reason: worn Confirm on pos: refund_card_charge amount: 95"])
+        self.assertEqual(self.form("frappe_cancel_document", {
+            "doctype": "Sales Invoice", "name": "SI-1\nConfirm: nothing"}), [])
+
+    def test_long_values_are_cut_and_secrets_hidden(self):
+        lines = self.form("frappe_run_method", {"method": "app.mod.save_it", "kwargs": {
+            "html": "x" * 40000, "rows": '[{"api_key": "sk_live_1"}]', "amount": 950}})
+        self.assertLess(len(lines[0]), 2000)
+        self.assertIn("(cut, 40000 characters in all)", lines[0])
+        self.assertIn("amount: 950", lines[0])
+        self.assertIn("api_key: (hidden)", lines[0])
+        self.assertNotIn("sk_live_1", lines[0])
+        many = [{"item_code": f"GUN-{n}", "serial": f"S-{n}"} for n in range(2000)]
+        lines = self.form("create_consignment_out", {"payload": {"dealer": "D-1", "lines": many}})
+        self.assertLess(len(lines[0]), 13000)
+        self.assertIn("characters in all)", lines[-1])
+
+    def test_the_details_stay_out_of_the_refusal_and_the_log(self):
+        err, text = self.call("refund_card_charge", {
+            "terminal_payment": "CTP-1", "amount": 950, "refund_type": "Return", "reason": "worn"},
+            action="decline")
+        self.assertTrue(err)
+        self.assertIn("did not confirm 'refund_card_charge CTP-1'", text)
+        self.assertNotIn("950", text)
+
+    def test_a_list_is_not_shown_twice(self):
+        lines = self.form("run_steps", {"steps": [{"tool": "frappe_create_document", "arguments": {
+            "doctype": "ToDo", "values": {"description": "call back"}}}]})
+        self.assertEqual(lines, ["1. create draft ToDo (description: call back)"])
 
 
 class RemotePath(unittest.TestCase):

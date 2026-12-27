@@ -7,6 +7,7 @@ Concerns kept in one place so generic and curated tools can't diverge:
   - check_write_allowed: structural/permission doctypes are read-only here.
   - check_fields_writable: some fields are not writable through the MCP at all.
   - check_method_call_writable: the same rule, for the run_method escape hatch.
+  - refuse_stray: an argument that does not belong to the chosen action.
   - stripped_note: uniform "field X was not sent" response wrapper.
 """
 from __future__ import annotations
@@ -73,7 +74,19 @@ MCP_NEVER_WRITES: dict[str, frozenset[str]] = {
     # Turning a card processor on or off goes through payments.hub.toggle, which
     # refuses a second active processor:
     # frappe_run_method('ffl_integrations.payments.hub.toggle', ..., confirm=true).
-    "Payroc Settings": frozenset({"enabled"}),
+    "Payroc Settings": frozenset({"enabled", "sandbox_mode", "base_url_override"}),
+    # Where each integration sends its stored key or login, and sandbox or live.
+    "ShipStation Settings": frozenset({"sandbox_mode", "base_url_override"}),
+    "FastBound Settings": frozenset({"base_url"}),
+    "WooCommerce Settings": frozenset({"store_url"}),
+    "RSR Settings": frozenset({"ftp_host", "api_base_url"}),
+    "Sports South Settings": frozenset({"sandbox_mode", "base_url"}),
+    "Lipseys Settings": frozenset({"base_url"}),
+    "Data Service Settings": frozenset({"endpoint"}),
+    "OSA AI Settings": frozenset({"connector_url"}),
+    # Another store's POS: set with its login, by configure_partner_pos / configure_consignor_pos.
+    "Customer": frozenset({"osa_peer_pos_url"}),
+    "Supplier": frozenset({"osa_peer_pos_url"}),
     # The SNS stamps are the site's record of a verified message; an automatic email's mode goes through
     # marketing_automation(action='set_mode'), one row by key on the POS.
     "Marketing Settings": frozenset({"sns_confirmed_at", "sns_confirmed_topic", "automations"}),
@@ -178,9 +191,9 @@ def _forbidden_hit(doctype: str, names) -> list[str]:
 def _refuse(doctype: str, hit: list[str]) -> None:
     raise WriteRefused(
         f"Refused: {hit} cannot be set through the MCP on '{doctype}'. "
-        f"These pick the live environment, hold credentials, move money, erase "
-        f"records or have a dedicated tool — a person changes them in Desk, or the "
-        f"tool does, not a raw write. Not writable here: "
+        f"These pick the live environment or the address a stored key is sent to, "
+        f"hold credentials, move money, erase records or have a dedicated tool — a "
+        f"person changes them in Desk, or the tool does, not a raw write. Not writable here: "
         f"{sorted(MCP_NEVER_WRITES[doctype])}."
     )
 
@@ -285,6 +298,15 @@ def require_confirm(action: str, confirm: bool) -> None:
         )
 
 
+_PRICED = frozenset({"Item", "Serial No", "Item Price"})
+_PRICE_FIELD = re.compile(r"(price|rate|bid)$")
+
+
+def price_changes(doctype: str, values: dict) -> list[str]:
+    """The prices and costs an update would write, as the user is asked about them."""
+    return [f"{k} to {v}" for k, v in values.items() if doctype in _PRICED and _PRICE_FIELD.search(k)]
+
+
 def require_reason(action: str, reason: str | None) -> str:
     """Validate the mandatory reason on cancel-class ops; returns it stripped.
 
@@ -298,6 +320,22 @@ def require_reason(action: str, reason: str | None) -> str:
             "in the audit trail)."
         )
     return reason
+
+
+def is_given(value) -> bool:
+    """An argument counts as passed unless it is None, blank or False (a default)."""
+    if value is None or value is False:
+        return False
+    return bool(value.strip()) if isinstance(value, str) else True
+
+
+def refuse_stray(what: str, allowed, values: dict) -> None:
+    """Refuse the arguments that do not belong to `what` (one action of a tool): dropped
+    silently, they would hide a mistake."""
+    stray = sorted(k for k, v in values.items() if is_given(v) and k not in allowed)
+    if stray:
+        raise ValueError(f"{stray} do not apply to {what} — refusing rather than dropping them "
+                         "silently.")
 
 
 def check_write_allowed(doctype: str) -> None:

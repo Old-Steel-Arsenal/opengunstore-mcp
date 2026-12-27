@@ -372,6 +372,28 @@ class AuditMask(unittest.TestCase):
 			"date_of_joining": "2026-10-01"})
 
 
+	def test_a_customers_id_number_is_masked_wherever_it_travels(self):
+		from gunstore_mcp import audit
+		scan = {"first": "Sam", "idNumber": "D1234567", "carryNumber": "D1234567", "dob": "1990-01-01"}
+		for sent in (
+			{"id_number": "D1234567", "id_type": "Driver License"},
+			{"kwargs": {"source_id_number": "D1234567"}},
+			{"values": {"ffl_seller_id_number": "D1234567", "identifications": [{"id_number": "D1234567"}]}},
+			{"kwargs": {"customer": "Sam", "scan": scan}}, {"kwargs": {"scan": json.dumps(scan)}},
+			{"filters": [["id_number", "=", "D1234567"]]},
+			{"filters": [["Customer Identification", "id_number", "=", "D1234567"]]},
+			{"filters": {"date_of_birth": ["=", "1990-01-01"]}},
+			{"filters": [["date_of_birth", "=", "1990-01-01"]]},
+		):
+			with self.subTest(sent=sent):
+				masked = json.dumps(audit._mask(sent))
+				self.assertNotIn("D1234567", masked)
+				self.assertNotIn("1990-01-01", masked)
+		kept = {"id_type": "Driver License", "filters": [["Item", "item_code", "=", "X"], ["qty", ">", 1]],
+			"fields": ["name", "status", "customer", "grand_total"]}
+		self.assertEqual(audit._mask(kept), kept)
+
+
 class AuditValueMask(unittest.TestCase):
 	def test_secrets_in_filters_json_strings_and_error_text(self):
 		from gunstore_mcp import audit

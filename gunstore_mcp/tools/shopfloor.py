@@ -29,7 +29,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from ..frappe_client import get_client
-from ..safety import require_confirm
+from ..safety import refuse_stray, require_confirm
 from .reports import _default_company
 
 _IC = "ffl_core.api.inventory_count."
@@ -358,10 +358,7 @@ def register(mcp: Any) -> None:
             raise ValueError(f"kind must be one of {', '.join(_ENTRY_ARGS)} (got {kind!r}).")
         given = {"reference": reference, "memo": memo,
                  "expense_account": expense_account, "receipt": (receipt or "").strip() or None}
-        stray = sorted(k for k, v in given.items() if v and k not in _ENTRY_ARGS[kind])
-        if stray:
-            raise ValueError(f"{stray} do not apply to a {kind} entry — refusing rather than "
-                             "dropping them silently.")
+        refuse_stray(f"a {kind} entry", _ENTRY_ARGS[kind], given)
         missing = [k for k in _ENTRY_REQUIRED[kind] if not (given[k] or "").strip()]
         if missing:
             raise ValueError(f"a {kind} entry needs {', '.join(_ENTRY_REQUIRED[kind])} "

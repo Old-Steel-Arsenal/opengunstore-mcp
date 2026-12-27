@@ -11,11 +11,10 @@ records, trigger RSR/FastBound/ATF operations, run the Firearms-In-Stock report.
   whitelisted method — present and future. A **curated layer** makes the frequent
   settings/sync/report ops one call.
 - Talks to Frappe over HTTPS with token auth (`Authorization: token key:secret`).
-- **Safety**: delete/cancel/submit and destructive methods — including this
-  domain's own high-consequence verbs (dispose / push / charge / consolidate /
-  ship / return / receive / sold / settle / onboard) —
-  need the user's yes: a confirmation form the client shows the user (MCP
-  elicitation, protocol 2026-07-28+), or `confirm=true` with clients that cannot show one;
+- **Safety**: delete/cancel/submit, consequential tools and every POS method not known
+  to be a read need the user's yes: a confirmation form the client shows the user, with
+  the call's arguments (MCP elicitation, protocol 2026-07-28+), or `confirm=true` with
+  clients that cannot show one;
   password/credential fields are never transmitted (set those in Desk);
   schema/permission doctypes are read-only.
 
@@ -124,7 +123,7 @@ claude mcp add gunstore-pos-cpa --scope user \
 | `frappe_delete_document` | delete — needs `confirm=true` |
 | `frappe_submit_document` | submit a draft — needs `confirm=true` |
 | `frappe_cancel_document` | cancel a submitted doc — needs `confirm=true` |
-| `frappe_run_method` | call any whitelisted method by dotted path (user, role, permission and sign-in changes, credential, signing, webhook and legacy-alias endpoints refused; consequential ones need `confirm`; GET-only endpoints are sent as GET) |
+| `frappe_run_method` | call any whitelisted method by dotted path (user, role, permission and sign-in changes, credential, signing, webhook and legacy-alias endpoints refused; everything not known to be a read needs `confirm`; GET-only endpoints are sent as GET) |
 | `run_steps` | run several writes as one list the user confirms once: submits, model moves, receiving, dispositions, payments booked, website listings; stops at the first error (`confirm`) |
 | `list_pos_actions` | search the POS endpoints the signed-in user can run: arguments, roles, whether `confirm` is needed, and the dedicated tool to prefer (needs a POS release with the action catalog) |
 | `frappe_run_report` | run a Script/Query report |
@@ -314,7 +313,8 @@ so an assistant with two stores connected can check before it writes.
   by dynamic registration. Tokens of OAuth apps made in Desk are refused.
 - **Every call is audited in the POS** (Desk → Connector Audit Log, permanent, rows
   cannot be deleted; reads included): who, through which connector, which tool,
-  which arguments (secrets masked by key, in filters and inside JSON strings),
+  which arguments (secrets, ID numbers and birth dates masked by key, in filters
+  and inside JSON strings),
   Started → Success / Failed. The row is written before the tool runs — if it
   cannot be, the tool does not run. Needs an OpenGunstore release carrying
   `ffl_core/api/connector.py` and the Connector Audit Log doctype.
@@ -426,6 +426,7 @@ writes and is kept so no deployment has to move).
   **locally only**; keep `.env` out of git (it is, by default). The remote connector
   holds no key — see "Remote connector" above.
 - Credentials never transit the MCP: password-type and credential-named fields are
-  stripped from every write. Set secrets in Desk directly.
+  stripped from every write. Set secrets in Desk directly. The sandbox switch and the
+  address each integration connects to, where its stored key is sent, are refused too.
 - All writes are logged by Frappe under the key's user (audit trail).
 - To revoke access, regenerate that user's keys in Desk.

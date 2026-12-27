@@ -41,9 +41,9 @@ from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from ..frappe_client import FrappeAPIError, get_client
-from ..safety import (WriteRefused, check_fields_writable, check_write_allowed, require_confirm,
-                      require_reason)
-from .services import _choice, _given, _refuse_stray
+from ..safety import (WriteRefused, check_fields_writable, check_write_allowed, is_given,
+                      refuse_stray, require_confirm, require_reason)
+from .services import _choice
 
 _LEAVE_METHOD = "hrms.hr.doctype.leave_application.leave_application.get_leave_details"
 _LA = "Leave Application"
@@ -528,13 +528,13 @@ def register(mcp: Any) -> None:
         Arguments that do not belong to the chosen action are refused. Requires
         confirm=true."""
         action = _choice("action", action, _FIX_ARGS)
-        _refuse_stray(f"action={action}", _FIX_ARGS[action], {
+        refuse_stray(f"action={action}", _FIX_ARGS[action], {
             "time": time, "log_type": log_type, "attendance_date": attendance_date,
             "status": status, "working_hours": working_hours})
         _need(f"hr_attendance_fix {action}", employee=employee)
         passed = {"time": time, "log_type": log_type, "attendance_date": attendance_date,
                   "status": status}
-        missing = [k for k in _FIX_REQUIRED[action] if not _given(passed[k])]
+        missing = [k for k in _FIX_REQUIRED[action] if not is_given(passed[k])]
         if missing:
             raise ValueError(f"action={action} needs {', '.join(missing)}.")
         reason = require_reason(f"hr_attendance_fix {action}", reason)

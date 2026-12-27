@@ -387,6 +387,45 @@ class PerCallTimeout(unittest.TestCase):
 		client.call_method("ffl_integrations.payroc.ledger.payroc_transactions", {})
 		self.assertEqual(seen, [130, 5])
 
+	def test_a_method_over_many_records_waits_longer_than_the_pos_works(self):
+		"""By its dedicated tool and by its path: a shorter wait would report a failure while
+		the POS goes on (it cuts a request at 120 s)."""
+		from gunstore_mcp.tools import generic
+		from tests.test_confirm_bypass import FakeMCP
+
+		client, mcp, seen = _client("full"), FakeMCP(), {}
+
+		class Resp:
+			status_code, content = 200, b'{"message": 1}'
+
+			def json(self):
+				return {"message": 1}
+
+		def request(verb, url, **kw):
+			seen.setdefault(url.rsplit("/", 1)[-1], []).append(kw["timeout"])
+			return Resp()
+
+		client.session.request = request
+		curated.register(mcp)
+		generic.register(mcp)
+		push, check, fill = ("ffl_woo_sync.woocommerce.client_api.", "ffl_integrations.atf.ez_check.",
+			"ffl_integrations.rsr.promote.")
+		calls = {push + "push_item_now": ("woo_push_item", ["X"]), push + "reconcile_now": ("woo_reconcile", ["X"]),
+			check + "re_verify_all": ("reverify_all_ffls", []), fill + "backfill_from_rsr": ("backfill_from_rsr", [["X"]])}
+		with patch.object(curated, "get_client", return_value=client), \
+				patch.object(generic, "get_client", return_value=client), \
+				patch.object(generic, "_method_verb", lambda client, method: "POST"):
+			for method, (tool, args) in calls.items():
+				mcp.tools[tool](*args, confirm=True)
+				mcp.tools["frappe_run_method"](method, {}, confirm=True)
+			mcp.tools["woo_push_serial"]("SN1", confirm=True)
+		self.assertEqual(seen.pop(push + "push_serial_now"), [5])
+		self.assertEqual(sorted(seen), sorted(calls))
+		for method, timeouts in seen.items():
+			with self.subTest(method=method):
+				self.assertEqual(len(timeouts), 2)
+				self.assertGreater(min(timeouts), 120)
+
 
 if __name__ == "__main__":
 	unittest.main()

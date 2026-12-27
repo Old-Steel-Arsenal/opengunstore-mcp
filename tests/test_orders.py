@@ -359,6 +359,13 @@ class UpdateOrder(Base):
         self.assertEqual(out["changed_keys"], ["distributor_options", "items", "pickup_in_store"])
         self.assertEqual(out["sales_invoice"], "SI-2")
 
+    def test_the_refund_is_dated_when_told_its_day(self):
+        self.client.replies[MO + "get_order_for_edit"] = self.CURRENT
+        for given, sent in (("2026-12-20", True), (None, False)):
+            self.t("update_order")("SI-1", {"notes": "n"}, refund_mode="Cash", refunded_on=given, confirm=True)
+            self.assertEqual("refunded_on" in self.client.calls[-1][2], sent)
+        self.assertEqual(self.client.calls[1][2]["refunded_on"], "2026-12-20")
+
     def test_serial_maps_to_serials(self):
         self.client.replies[MO + "get_order_for_edit"] = self.CURRENT
         self.t("update_order")("SI-1", {"items": [{"item_code": "GLOCK19", "rate": 1,
@@ -649,7 +656,7 @@ class CardTerminalCharge(Base):
     def test_arguments_must_belong_to_the_action(self):
         t = self.t("card_terminal_charge")
         for kwargs in [{"action": "poll", "amount": 5}, {"action": "start", "instruction_id": "I"},
-                       {"action": "cancel", "wait_seconds": 5}]:
+                       {"action": "cancel", "wait_seconds": 5}, {"action": "poll", "amount": 0}]:
             with self.subTest(**kwargs), self.assertRaisesRegex(ValueError, "not apply"):
                 t("SI-1", confirm=True, **kwargs)
         with self.assertRaisesRegex(ValueError, "more than 0"):

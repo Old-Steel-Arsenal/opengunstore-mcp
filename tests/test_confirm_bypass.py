@@ -78,7 +78,8 @@ class Bypass(unittest.TestCase):
                        "frappe.core.page.permission_manager.permission_manager.get_users_with_role",
                        "frappe.core.doctype.user.user.get_all_roles", "some.module.update"):
             with self.subTest(method=method):
-                self.run_method(method, {"role": "Sales User"})
+                # An "update" of an unknown module is not refused; like any write, it asks first.
+                self.run_method(method, {"role": "Sales User"}, confirm=method.endswith(".update"))
         self.assertEqual(self.client.call_method.call_count, 4)
 
     def test_a_document_method_cannot_submit_or_cancel(self):
